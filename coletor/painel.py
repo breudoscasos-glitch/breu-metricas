@@ -82,6 +82,32 @@ def main():
         sb.insert("aprendizados", [{"texto": a[1], "fonte": a[2] if len(a) > 2 else "Claude"}])
         print("aprendizado salvo")
 
+    elif cmd == "numeros":
+        # números lidos à mão (Studio / Business Suite) → leituras com fonte manual
+        p = argparse.ArgumentParser(prog="painel.py numeros")
+        p.add_argument("num"); p.add_argument("rede", choices=["tiktok", "youtube", "instagram"])
+        for k in ("views", "likes", "comentarios", "compartilhamentos", "salvos", "alcance", "inscritos_ganhos"):
+            p.add_argument(f"--{k}", type=int)
+        p.add_argument("--tempo-medio", type=float, dest="tempo_medio_s"); p.add_argument("--pct-assistido", type=float, dest="pct_assistido")
+        o = p.parse_args(a[1:])
+        num = o.num.zfill(3)
+        vals = {k: v for k, v in vars(o).items() if k not in ("num", "rede") and v is not None}
+        if not vals:
+            sys.exit("nenhum número informado")
+        posts = sb.select("posts", select="post_id", rede=f"eq.{o.rede}", video_num=f"eq.{num}")
+        if posts:
+            post_id = posts[0]["post_id"]
+        else:
+            post_id = f"manual-{num}"
+            sb.insert("posts", [{"rede": o.rede, "post_id": post_id, "video_num": num}], upsert=True, on_conflict="rede,post_id")
+        sb.insert("leituras", [{"rede": o.rede, "post_id": post_id, "lido_em": agora, "fonte": "manual", **vals}])
+        print(f"{num} {o.rede}: {vals}")
+
+    elif cmd == "seguidores":
+        linhas = [{"rede": r, "seguidores": int(n), "fonte": "manual", "lido_em": agora} for r, n in zip(a[1::2], a[2::2])]
+        sb.insert("contas", linhas)
+        print("seguidores salvos")
+
     elif cmd == "contas":
         p = argparse.ArgumentParser(prog="painel.py contas")
         p.add_argument("--tiktok30", type=int); p.add_argument("--youtube90", type=int)
