@@ -10,7 +10,7 @@ const HORA = 3600e3;
 // ---------- textos PT / EN ----------
 const T = {
   pt: {
-    sub: "métricas", last: "Última coleta", ago: "há", never: "ainda não houve coleta", next: "próxima em ~",
+    sub: "painel do canal", last: "Última coleta", ago: "há", never: "ainda não houve coleta", next: "próxima em ~",
     min: "min", h: "h", d: "d", followers: "Seguidores", views: "Views", likes: "Curtidas", coment: "Comentários",
     compart: "Compart.", salvos: "Salvos", ret: "Retenção", ret_full: "Retenção (% assistido)", alcance: "Alcance",
     tempo: "Tempo médio", insc: "Inscritos ganhos", v24: "Views 24 h", total: "total", all: "Todas as redes",
@@ -35,7 +35,7 @@ const T = {
     cold: "está abaixo: {x}× a média na mesma idade. Confira gancho e horário.",
   },
   en: {
-    sub: "metrics", last: "Last update", ago: "", never: "no data collected yet", next: "next in ~",
+    sub: "channel dashboard", last: "Last update", ago: "", never: "no data collected yet", next: "next in ~",
     min: "min", h: "h", d: "d", followers: "Followers", views: "Views", likes: "Likes", coment: "Comments",
     compart: "Shares", salvos: "Saves", ret: "Retention", ret_full: "Retention (% watched)", alcance: "Reach",
     tempo: "Avg. watch", insc: "Subs gained", v24: "Views 24 h", total: "total", all: "All networks",
@@ -75,7 +75,7 @@ function toast(msg) { const el = $("#toast"); el.textContent = msg; el.classList
 
 // ---------- dados ----------
 let sb = null, D = null;
-const S = { rankRede: "todas", rankOrd: "v24", growRede: "youtube", retVideo: null };
+const S = { rankRede: "todas", rankOrd: "v24", growRede: "youtube", retVideo: null, aba: "hoje" };
 
 async function todas(tabela, ordem) {
   const out = []; let de = 0;
@@ -94,13 +94,15 @@ async function carregar() {
   if (DEMO) {
     const j = await (await fetch("demo.json")).json();
     return { videos: j.videos, posts: j.posts, leituras: j.leituras, contas: j.contas || [], retencao: j.retencao || [],
+      ideias: j.ideias || [], aprendizados: j.aprendizados || [], config: j.config || [],
       coleta: j.coleta || { terminada_em: new Date(Date.now() - 6 * 60e3).toISOString(), status: { youtube: "ok (demo)", instagram: "ok (demo)", tiktok: "sem token (números à mão no painel)" } } };
   }
-  const [videos, posts, leituras, contas, retencao, col] = await Promise.all([
+  const [videos, posts, leituras, contas, retencao, ideias, aprendizados, config, col] = await Promise.all([
     todas("videos"), todas("posts"), todas("leituras", "lido_em"), todas("contas", "lido_em"), todas("retencao_youtube"),
+    todas("ideias"), todas("aprendizados"), todas("config"),
     sb.from("coletas").select("*").order("terminada_em", { ascending: false }).limit(1),
   ]);
-  return { videos, posts, leituras, contas, retencao, coleta: col.data?.[0] || null };
+  return { videos, posts, leituras, contas, retencao, ideias, aprendizados, config, coleta: col.data?.[0] || null };
 }
 
 function indexar(d) {
@@ -118,6 +120,7 @@ function indexar(d) {
     return best;
   };
   d.vid = Object.fromEntries(d.videos.map((v) => [v.num, v]));
+  d.cfg = Object.fromEntries((d.config || []).map((c) => [c.chave, c.valor || {}]));
   return d;
 }
 
@@ -466,7 +469,7 @@ function cabecalho() {
     <span class="live" title="${esc(st)}"><span class="dot ${dot}"></span>${c ? `${t("last")}: <b>${dataHora(c.terminada_em)}</b> (${LANG === "pt" ? "há " + idade(Date.now() - fim) : idade(Date.now() - fim) + " ago"})${prox != null && !velho ? ` · ${t("next")}${prox} ${t("min")}` : ""}` : t("never")}</span>
     <button id="lang">${LANG === "pt" ? "EN" : "PT"}</button>
     ${DEMO ? "" : `<button id="sair">${t("logout")}</button>`}
-  </div>${erros.length ? `<div class="bar erro" style="padding-top:0;font-size:13px">${erros.map(([r, s]) => `${NOME[r] || r}: ${esc(s)}`).join(" · ")}</div>` : ""}</header>`;
+  </div>${erros.length ? `<div class="bar erro" style="padding-top:0;font-size:13px">${erros.map(([r, s]) => `${NOME[r] || r}: ${esc(s)}`).join(" · ")}</div>` : ""}${abas()}</header>`;
 }
 
 function kpis(linhas) {
@@ -519,20 +522,130 @@ function ranking(linhas) {
     <div class="muted" style="font-size:12px;margin-top:6px">${t("rank_by")}</div></section>`;
 }
 
-function ferramentas() {
-  const opV = D.videos.map((v) => `<option value="${v.num}">${v.num} · ${esc(v.titulo.slice(0, 40))}</option>`).join("");
-  const soltos = D.posts.filter((p) => !p.video_num);
-  const campos = [["views", t("views")], ["likes", t("likes")], ["comentarios", t("coment")], ["compartilhamentos", t("compart")], ["salvos", t("salvos")], ["tempo_medio_s", t("tempo") + " (s)"], ["pct_assistido", t("ret") + " %"]];
-  return `<section>
-    <details><summary>✍ ${t("manual")}</summary><p class="muted" style="margin:6px 0 0">${t("pt_hint")}</p>
-      <form class="form" id="fm"><label>${t("video")}<select name="num" required>${opV}</select></label>
-        <label>${t("network")}<select name="rede">${REDES.map((r) => `<option value="${r}">${NOME[r]}</option>`).join("")}</select></label>
-        ${campos.map(([k, n]) => `<label>${n}<input name="${k}" type="number" min="0" step="any" inputmode="decimal"></label>`).join("")}
-        <button class="prim">${t("save")}</button></form>
-      <form class="form" id="fs">${REDES.map((r) => `<label>${NOME[r]} · ${t("followers")}<input name="${r}" type="number" min="0"></label>`).join("")}<button>${t("save")}</button></form></details>
-    <details><summary>🔗 ${t("link")} (${soltos.length})</summary>${soltos.length ? soltos.map((p) => `<div class="form"><span style="flex:1;min-width:240px">${NOME[p.rede]} · ${esc((p.titulo || p.post_id).slice(0, 80))}</span>
-        <select data-link="${p.rede}|${p.post_id}"><option value="">${t("pick")}</option>${opV}</select></div>`).join("") : `<p class="muted">${t("none_link")}</p>`}</details>
-    <details><summary>🎬 ${t("edit")}</summary><form class="form" id="fv">
+// ---------- painel: abas, agenda, aprovação, ideias, guia ----------
+const L = (pt, en) => (LANG === "pt" ? pt : en);
+const ST = { planejado: ["Planejado", "Planned", "#9aa3ad"], roteiro: ["Em produção", "In production", "#d9a441"], aguardando: ["Esperando você", "Waiting for you", "#E8A33D"],
+  ajuste: ["Ajuste pedido", "Change requested", "#e2665c"], aprovado: ["Aprovado", "Approved", "#5cc489"], agendado: ["Agendado", "Scheduled", "#6aaee8"], publicado: ["Publicado", "Published", "#f5f1e8"] };
+const PIPE = ["planejado", "roteiro", "aguardando", "aprovado", "agendado", "publicado"];
+const stNome = (s) => (ST[s] ? ST[s][LANG === "pt" ? 0 : 1] : s || "—");
+const chip = (s) => `<span class="chip" style="--c:${ST[s]?.[2] || "var(--muted)"}">${esc(stNome(s))}</span>`;
+const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+const addDia = (s, n) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const fDia = (s, o = { weekday: "short", day: "2-digit", month: "2-digit" }) => { if (!s) return "—"; const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString(LANG === "pt" ? "pt-BR" : "en-US", { ...o, timeZone: "UTC" }); };
+const nomeV = (v) => v.caso || v.titulo || v.num;
+const linkHtml = (v) => {
+  const l = v.links || {};
+  const xs = REDES.map((r) => { const u = l[r]; if (!u) return ""; return /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${NOME[r]}</a>` : `<span class="muted" title="${esc(u)}">${NOME[r]} ✓</span>`; }).filter(Boolean);
+  return xs.join(" · ") || `<span class="muted">—</span>`;
+};
+const ABAS = [["hoje", "Hoje", "Today"], ["agenda", "Agenda", "Schedule"], ["resultados", "Resultados", "Results"], ["analise", "O que funciona", "What works"], ["ideias", "Ideias", "Ideas"], ["guia", "Guia", "Guide"]];
+const DICA = {
+  hoje: ["O que precisa de você agora: o próximo vídeo, a semana e como as redes estão.", "What needs you now: the next video, the week and how the networks are doing."],
+  agenda: ["Todos os vídeos, do próximo ao mais antigo. Mude o status aqui; as tarefas do Claude leem esta lista.", "Every video. Change the status here; Claude's tasks read this list."],
+  resultados: ["Os números de cada vídeo, atualizados sozinhos a cada 15 minutos.", "Each video's numbers, updated every 15 minutes."],
+  analise: ["O que deu certo e o que deu errado, comparando os vídeos na mesma idade.", "What worked and what didn't, comparing videos at the same age."],
+  ideias: ["Casos para os próximos vídeos. Os de cima entram primeiro.", "Stories for upcoming videos. Top ones go first."],
+  guia: ["O que cada número quer dizer, as metas e o que já aprendemos.", "What each number means, the targets and what we've learned."],
+};
+
+function foco() {
+  const hj = hojeISO(), V = D.videos;
+  return V.find((v) => v.status === "aguardando") || V.find((v) => v.status === "ajuste")
+    || V.filter((v) => v.data && v.data >= hj && v.status !== "publicado").sort((a, b) => a.data.localeCompare(b.data))[0] || null;
+}
+function seguidores(rede) {
+  const cs = D.contas.filter((c) => c.rede === rede && c.seguidores != null).sort((a, b) => ms(a.lido_em) - ms(b.lido_em));
+  return cs.length ? cs[cs.length - 1].seguidores : null;
+}
+
+function abas() {
+  const esperando = D.videos.filter((v) => v.status === "aguardando").length;
+  return `<nav class="abas" aria-label="${L("Seções", "Sections")}">${ABAS.map(([id, pt, en]) =>
+    `<a href="#${id}" class="${S.aba === id ? "on" : ""}" ${S.aba === id ? 'aria-current="page"' : ""}>${L(pt, en)}${id === "hoje" && esperando ? `<span class="badge">${esperando}</span>` : ""}</a>`).join("")}</nav>`;
+}
+
+function heroVideo() {
+  const f = foco();
+  if (!f) return `<section class="hero"><p class="k">${L("Próximo vídeo", "Next video")}</p><h1>${L("Nada na fila", "Nothing queued")}</h1>
+    <p class="muted">${L("Adicione um vídeo na aba Agenda ou escolha uma ideia na aba Ideias.", "Add a video in Schedule or pick one in Ideas.")}</p></section>`;
+  const i = PIPE.indexOf(f.status === "ajuste" ? "aguardando" : f.status);
+  const pipe = PIPE.map((p, k) => `<li class="${f.status === "ajuste" && k === i ? "erro" : k < i ? "ok" : k === i ? "now" : ""}">${esc(stNome(p))}</li>`).join("");
+  let ac;
+  if (f.status === "aguardando") ac = `<p class="pede">${L("Assista à prévia e decida:", "Watch the preview and decide:")}</p>
+    <div class="acoes"><button class="prim" data-ap="${esc(f.num)}">✓ ${L("Aprovar e agendar às", "Approve and schedule at")} ${esc(f.hora || "12:00")}</button></div>
+    <form id="faj" class="ajuste"><label>${L("Ou peça um ajuste", "Or ask for a change")}<textarea name="txt" rows="2" placeholder="${L("Ex.: a voz correu no começo; troca o gancho", "E.g.: voice too fast at the start")}"></textarea></label>
+    <button class="rd" data-aj="${esc(f.num)}">${L("Pedir ajuste", "Ask for change")}</button></form>`;
+  else if (f.status === "ajuste") ac = `<div class="nota"><b>${L("Ajuste pedido", "Change requested")}:</b> ${esc(f.nota || "—")}<br><span class="muted">${L("O Claude refaz e te manda de novo.", "Claude redoes it and sends it back.")}</span></div>`;
+  else if (f.status === "aprovado") ac = `<p class="muted">${L("Aprovado. A próxima rodada do Claude agenda nas 3 redes.", "Approved. Claude's next run schedules it on all 3 networks.")}</p>`;
+  else if (f.status === "agendado" || f.status === "publicado") ac = `<p>${linkHtml(f)}</p>`;
+  else ac = `<p class="muted">${L("Ainda em produção. Você recebe o aviso quando der para assistir.", "Still in production. You'll be told when it's ready to watch.")}</p>`;
+  return `<section class="hero"><p class="k">${L("Próximo vídeo", "Next video")} · Nº ${esc(f.num)} · ${esc(fDia(f.data, { weekday: "long", day: "2-digit", month: "2-digit" }))} ${L("às", "at")} ${esc(f.hora || "12:00")}</p>
+    <h1>${esc(nomeV(f))}</h1>${f.gancho ? `<p class="gancho">“${esc(f.gancho)}”</p>` : ""}<ol class="pipe">${pipe}</ol>${ac}</section>`;
+}
+
+function semana() {
+  const hj = hojeISO(); let s = "";
+  for (let k = 0; k < 7; k++) {
+    const d = addDia(hj, k), vs = D.videos.filter((x) => x.data === d);
+    s += `<div class="dia${k === 0 ? " hj" : ""}"><span class="d">${esc(fDia(d, { weekday: "short", day: "2-digit" }))}</span>
+      <span class="c">${vs.length ? vs.map((v) => esc(nomeV(v))).join("<br>") : `<span class="muted">${L("sem vídeo", "no video")}</span>`}</span>${vs.length ? chip(vs[0].status) : ""}</div>`;
+  }
+  return `<section><h2>${L("Esta semana", "This week")}</h2><div class="semana">${s}</div></section>`;
+}
+
+function metas() {
+  const C = D.cfg.contas || {};
+  const ls = [["tiktok", "Creator Rewards", [[seguidores("tiktok") ?? C.tiktok, 10000, L("seguidores", "followers")], [C.tiktok30, 100000, L("views em 30 dias", "views in 30 days")]]],
+    ["youtube", L("Programa de Parcerias", "Partner Program"), [[seguidores("youtube") ?? C.youtube, 1000, L("inscritos", "subscribers")], [C.youtube90, 10000000, L("views de Shorts em 90 dias", "Shorts views in 90 days")]]],
+    ["instagram", L("Meta do canal", "Channel goal"), [[seguidores("instagram") ?? C.instagram, 10000, L("seguidores", "followers")]]]];
+  return `<section><h2>${L("Rumo à monetização", "Road to monetization")}</h2><div class="kpis">${ls.map(([r, prog, xs]) =>
+    `<div class="kpi" style="--c:${COR[r]}"><div class="lab">${NOME[r]} · ${esc(prog)}</div>${xs.map(([a, b, txt]) =>
+      `<div class="meta-l"><b>${fmt(a)}</b> <span class="muted">${L("de", "of")} ${fmt(b)} ${esc(txt)}</span></div><div class="barra"><i style="width:${Math.min(100, ((+a || 0) / b) * 100).toFixed(1)}%"></i></div>`).join("")}</div>`).join("")}</div>
+    <p class="muted small">${L("Views em 30/90 dias: anote na aba Resultados → Lançar números.", "30/90-day views: enter them in Results → Enter numbers.")}</p></section>`;
+}
+
+function abaHoje(alertas, recs) {
+  return `<div class="duo">${heroVideo()}${semana()}</div>
+    ${kpis(LINHAS)}
+    <div class="duo">
+      <section><h2>${t("recs")}<span class="sp"></span><a href="#analise" class="small">${L("ver análise completa →", "full analysis →")}</a></h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
+      <section><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${esc(a.txt)}</div>`).join("") : `<p class="muted">${L("Nenhum vídeo fora do normal agora.", "No video out of the ordinary right now.")}</p>`}</section>
+    </div>
+    ${metas()}`;
+}
+
+function abaAgenda() {
+  const hj = hojeISO();
+  const opts = (s) => Object.keys(ST).map((k) => `<option value="${k}" ${k === s ? "selected" : ""}>${esc(stNome(k))}</option>`).join("");
+  const linha = (v) => `<tr><td>${esc(fDia(v.data))}</td><td>${esc(v.num)}</td><td><b>${esc(nomeV(v))}</b>${v.nota ? `<div class="muted small">${esc(v.nota)}</div>` : ""}</td>
+    <td><select data-st="${esc(v.num)}" aria-label="Status">${opts(v.status)}</select></td><td class="small">${linkHtml(v)}</td><td><button class="mini" data-ed="${esc(v.num)}">${L("Editar", "Edit")}</button></td></tr>`;
+  const prox = D.videos.filter((v) => v.status !== "publicado").sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.num.localeCompare(b.num));
+  const pub = D.videos.filter((v) => v.status === "publicado").sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.num.localeCompare(a.num));
+  const tab = (xs) => xs.length ? `<div class="scroll"><table class="agenda"><thead><tr><th>${L("Data", "Date")}</th><th>Nº</th><th>${L("Vídeo", "Video")}</th><th>Status</th><th>Links</th><th></th></tr></thead><tbody>${xs.map(linha).join("")}</tbody></table></div>` : `<p class="muted">—</p>`;
+  return `<section><h2>${L("Próximos", "Upcoming")}<span class="sp"></span><button class="prim" id="novo">+ ${L("Novo vídeo", "New video")}</button></h2>${tab(prox)}
+    <p class="muted small">${L("Postagem todo dia às 12h. Hoje é", "Posting every day at 12:00. Today is")} ${esc(fDia(hj, { weekday: "long", day: "2-digit", month: "2-digit" }))}.</p></section>
+    <section><h2>${L("Publicados", "Published")}</h2>${tab(pub)}</section>`;
+}
+
+function abaResultados(pub, novo, COM, comRet) {
+  return `${kpis(LINHAS)}
+    <section><h2>${t("videos")}</h2><div class="vids">${pub.map((l) => cardVideo(l, l === novo, COM)).join("") || `<p class="muted">${t("nodata")}</p>`}</div></section>
+    <div class="duo">
+      <section><h2>${t("growth")}<span class="sp"></span><select id="growRede">${REDES.map((r) => `<option value="${r}" ${S.growRede === r ? "selected" : ""}>${NOME[r]}</option>`).join("")}</select></h2>${grafCrescimento(pub, S.growRede)}</section>
+      <section><h2>${t("retention")}<span class="sp"></span>${comRet.length ? `<select id="retV">${comRet.map((v) => `<option value="${v.num}" ${S.retVideo === v.num ? "selected" : ""}>${v.num}</option>`).join("")}</select>` : ""}</h2>${grafRetencao(D.vid[S.retVideo])}</section>
+    </div>
+    ${ranking(LINHAS)}
+    ${ferramentas()}`;
+}
+
+function abaAnalise(alertas, recs) {
+  const opV = D.videos.map((v) => `<option value="${v.num}">${v.num} · ${esc(nomeV(v).slice(0, 40))}</option>`).join("");
+  return `<div class="duo">
+      <section><h2>${t("recs")}</h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
+      <section><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${esc(a.txt)}</div>`).join("") : `<p class="muted">—</p>`}</section>
+    </div>
+    ${secaoFunciona(LINHAS)}
+    <section><details><summary>🎬 ${t("edit")}</summary><p class="muted small">${L("Preencha o que mudou em cada vídeo: a análise usa isso para achar o que funciona.", "Fill in what changed in each video: the analysis uses it.")}</p><form class="form" id="fv">
       <label>${t("video")}<select name="num" id="fvnum">${opV}</select></label>
       <label>${t("format")}<select name="formato"><option value="fabula">${t("fable")}</option><option value="caso_real">${t("real")}</option></select></label>
       <label>${t("hook_score")}<input name="nota_gancho" type="number" min="0" max="100"></label>
@@ -540,7 +653,70 @@ function ferramentas() {
       <label><span><input type="checkbox" name="flash_forward" style="width:auto"> ${t("ff")}</span></label>
       <label><span><input type="checkbox" name="texto_gancho" style="width:auto"> ${t("hook_txt")}</span></label>
       <label><span><input type="checkbox" name="pergunta_sim_nao" style="width:auto"> ${t("yesno")}</span></label>
-      <button class="prim">${t("save")}</button></form></details>
+      <button class="prim">${t("save")}</button></form></details></section>`;
+}
+
+function abaIdeias() {
+  const ls = D.ideias.filter((i) => i.status !== "usada").sort((a, b) => (b.prioridade || 0) - (a.prioridade || 0) || (a.criada || "").localeCompare(b.criada || ""));
+  const usadas = D.ideias.filter((i) => i.status === "usada").length;
+  return `<section><h2>${L("Nova ideia", "New idea")}</h2><form class="form" id="fi">
+      <label class="w2">${L("Caso", "Story")}<input name="caso" required placeholder="${L("Ex.: O sumiço do voo MH370", "E.g.: MH370")}"></label>
+      <label class="w2">${L("Por que pode viralizar", "Why it could go viral")}<input name="porque" placeholder="${L("Ex.: mistério sem solução, muito buscado", "E.g.: unsolved, highly searched")}"></label>
+      <button class="prim">${L("Adicionar", "Add")}</button></form></section>
+    <section><h2>${L("Fila", "Queue")} (${ls.length})${usadas ? `<span class="sp"></span><span class="muted small">${usadas} ${L("já usadas", "used")}</span>` : ""}</h2>
+      ${ls.length ? `<div class="lista">${ls.map((i, k) => `<div class="ideia"><span class="pos">${k + 1}</span>
+        <div><b>${esc(i.caso)}</b>${i.status === "escolhida" ? ` <span class="chip" style="--c:var(--good)">${L("vai entrar", "chosen")}</span>` : ""}${i.porque ? `<div class="muted small">${esc(i.porque)}</div>` : ""}</div>
+        <div class="acoes"><button class="mini" data-up="${esc(i.id)}" aria-label="${L("Subir", "Up")}">▲</button><button class="mini" data-dn="${esc(i.id)}" aria-label="${L("Descer", "Down")}">▼</button>
+        ${i.status === "escolhida" ? "" : `<button class="mini ok" data-use="${esc(i.id)}">${L("Usar", "Use")}</button>`}<button class="mini" data-deli="${esc(i.id)}">${L("Remover", "Remove")}</button></div></div>`).join("")}</div>`
+      : `<p class="muted">${L("Fila vazia. O Claude também adiciona ideias aqui.", "Empty. Claude also adds ideas here.")}</p>`}
+      <p class="muted small">${L("“Usar” avisa o Claude para encaixar o caso na agenda.", "“Use” tells Claude to fit the story into the schedule.")}</p></section>`;
+}
+
+const METAS = [["TikTok", L("Assistiram até o fim", "Watched to the end"), "15%", "25%+"], ["TikTok", L("Compartilhamentos ÷ views", "Shares ÷ views"), "0,5%", "1%+"],
+  ["YouTube", L("Vistos (não deslizaram)", "Viewed (didn't swipe)"), "70%", "80%+"], ["YouTube", L("Retenção média", "Avg. retention"), "70%", "90%+"],
+  ["Instagram", L("Envios/compart. ÷ views", "Sends/shares ÷ views"), "0,5%", "1%+"], ["Instagram", L("Não pularam (3 s)", "Didn't skip (3 s)"), "60%", "75%+"], [L("Todas", "All"), L("Salvamentos ÷ views", "Saves ÷ views"), "0,3%", "1%+"]];
+function abaGuia() {
+  const ap = [...D.aprendizados].sort((a, b) => (b.data || "").localeCompare(a.data || ""));
+  return `<div class="duo">
+    <section><h2>${L("O que o algoritmo mais pesa", "What the algorithm weighs most")}</h2><ol class="recs">
+      <li><b>${L("Tempo assistido e retenção.", "Watch time and retention.")}</b><div class="why">${L("Quanto do vídeo as pessoas veem. É o sinal mais forte nas três redes.", "How much of the video people watch. The strongest signal everywhere.")}</div></li>
+      <li><b>${L("Ver até o fim e reassistir.", "Finishing and rewatching.")}</b><div class="why">${L("Em vídeo de 60–90 s, terminar é raro: quem termina vale muito.", "Rare in 60–90 s videos, so it counts a lot.")}</div></li>
+      <li><b>${L("Compartilhamentos e salvamentos.", "Shares and saves.")}</b><div class="why">${L("Pesam mais que curtidas. No Instagram, o envio por mensagem é o sinal nº 1 (Adam Mosseri).", "Weigh more than likes. On Instagram, DM sends are the #1 signal.")}</div></li>
+      <li><b>${L("Comentários.", "Comments.")}</b><div class="why">${L("Por isso a pergunta no fim: abre conversa e prende a pessoa mais tempo.", "That's why the closing question.")}</div></li>
+      <li><b>${L("Curtidas.", "Likes.")}</b><div class="why">${L("Contam, mas são o sinal mais fraco.", "They count, but they're the weakest signal.")}</div></li></ol></section>
+    <section><h2>${L("Como diagnosticar", "How to diagnose")}</h2><div class="diag">
+      <div><span>${L("Muita gente desliza nos 3 primeiros segundos", "Many swipe in the first 3 s")}</span><b class="bad">${L("gancho fraco", "weak hook")}</b></div>
+      <div><span>${L("A retenção despenca no meio", "Retention drops in the middle")}</span><b class="med">${L("ritmo lento ou cena parada", "slow pace or static scene")}</b></div>
+      <div><span>${L("Retenção boa, quase nada de compartilhamento", "Good retention, few shares")}</span><b class="med">${L("faltou reviravolta", "missing twist")}</b></div>
+      <div><span>${L("Muitos comentários discutindo o caso", "Lots of comments arguing")}</span><b class="good">${L("repetir o tema", "repeat the theme")}</b></div>
+      <div><span>${L("Views altos, poucos seguidores novos", "High views, few new followers")}</span><b class="med">${L("série e “parte 2”", "series and “part 2”")}</b></div></div></section></div>
+    <section><h2>${L("Metas por rede (vídeos de 61–90 s)", "Targets per network (61–90 s videos)")}</h2><div class="scroll"><table><thead><tr><th>${L("Rede", "Network")}</th><th>${L("Métrica", "Metric")}</th><th>Ok</th><th>${L("Forte", "Strong")}</th></tr></thead>
+      <tbody>${METAS.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <p class="muted small">${L("Referências de mercado (dez/2026). Nenhuma rede publica metas oficiais: o melhor é comparar com os próprios vídeos — é o que a aba “O que funciona” faz.", "Market references (Dec 2026). The best yardstick is your own videos.")}</p></section>
+    <section><h2>${L("Aprendizados do canal", "Channel learnings")} (${ap.length})</h2>
+      <form class="form" id="fa"><label class="w3">${L("O que aprendemos", "What we learned")}<input name="texto" required placeholder="${L("Ex.: ganchos com data e lugar seguraram mais nos 3 primeiros segundos", "E.g.: hooks with date and place held better")}"></label><button class="prim">${L("Adicionar", "Add")}</button></form>
+      <div class="lista mt">${ap.map((a) => `<div class="aprend"><span class="muted small">${esc(fDia(a.data, { day: "2-digit", month: "2-digit" }))}</span><span>${esc(a.texto)}${a.fonte ? ` <span class="muted small">· ${esc(a.fonte)}</span>` : ""}</span><button class="mini" data-dela="${esc(a.id)}" aria-label="${L("Remover", "Remove")}">×</button></div>`).join("") || `<p class="muted">—</p>`}</div></section>
+    <p class="muted small">${L("Fontes", "Sources")}: <a href="https://blog.hootsuite.com/tiktok-algorithm/">Hootsuite</a> · <a href="https://support.google.com/youtube/answer/12220281">${L("Ajuda do YouTube", "YouTube Help")}</a> · <a href="https://1of10.com/blog/youtube-shorts-analytics/">1of10</a> · <a href="https://www.bytecap.io/research/youtube-shorts-retention-benchmarks">Bytecap</a> · <a href="https://www.socialmediaexaminer.com/?p=251758">Social Media Examiner</a></p>`;
+}
+
+function ferramentas() {
+  const opV = D.videos.map((v) => `<option value="${v.num}">${v.num} · ${esc(nomeV(v).slice(0, 40))}</option>`).join("");
+  const soltos = D.posts.filter((p) => !p.video_num);
+  const C = D.cfg.contas || {};
+  const campos = [["views", t("views")], ["likes", t("likes")], ["comentarios", t("coment")], ["compartilhamentos", t("compart")], ["salvos", t("salvos")], ["tempo_medio_s", t("tempo") + " (s)"], ["pct_assistido", t("ret") + " %"]];
+  return `<section>
+    <details><summary>✍ ${t("manual")}</summary><p class="muted" style="margin:6px 0 0">${t("pt_hint")}</p>
+      <form class="form" id="fm"><label>${t("video")}<select name="num" required>${opV}</select></label>
+        <label>${t("network")}<select name="rede">${REDES.map((r) => `<option value="${r}">${NOME[r]}</option>`).join("")}</select></label>
+        ${campos.map(([k, n]) => `<label>${n}<input name="${k}" type="number" min="0" step="any" inputmode="decimal"></label>`).join("")}
+        <button class="prim">${t("save")}</button></form>
+      <h3 class="mt">${L("Contas", "Accounts")}</h3>
+      <form class="form" id="fs">${REDES.map((r) => `<label>${NOME[r]} · ${t("followers")}<input name="${r}" type="number" min="0"></label>`).join("")}
+        <label>${L("Views TikTok (30 dias)", "TikTok views (30 days)")}<input name="tiktok30" type="number" min="0" value="${esc(C.tiktok30 ?? "")}"></label>
+        <label>${L("Views Shorts (90 dias)", "Shorts views (90 days)")}<input name="youtube90" type="number" min="0" value="${esc(C.youtube90 ?? "")}"></label>
+        <button>${t("save")}</button></form></details>
+    <details><summary>🔗 ${t("link")} (${soltos.length})</summary>${soltos.length ? soltos.map((p) => `<div class="form"><span style="flex:1;min-width:240px">${NOME[p.rede]} · ${esc((p.titulo || p.post_id).slice(0, 80))}</span>
+        <select data-link="${p.rede}|${p.post_id}"><option value="">${t("pick")}</option>${opV}</select></div>`).join("") : `<p class="muted">${t("none_link")}</p>`}</details>
   </section>`;
 }
 
@@ -553,25 +729,12 @@ function render() {
   const COM = prepararComparacao(LINHAS).com;
   const comRet = D.videos.filter((v) => curva(v));
   if (!S.retVideo || !comRet.find((v) => v.num === S.retVideo)) S.retVideo = comRet[comRet.length - 1]?.num || null;
-  const novo = pub[0];
-  $("#app").innerHTML = cabecalho() + `<main>
-    ${kpis(LINHAS)}
-    <div class="duo">
-      <section><h2>${t("recs")}</h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
-      <section><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${esc(a.txt)}</div>`).join("") : `<p class="muted">—</p>`}</section>
-    </div>
-    ${secaoFunciona(LINHAS)}
-    <section><h2>${t("videos")}</h2><div class="vids">${pub.map((l) => cardVideo(l, l === novo, COM)).join("")}</div></section>
-    <div class="duo">
-      <section><h2>${t("growth")}<span class="sp"></span><select id="growRede">${REDES.map((r) => `<option value="${r}" ${S.growRede === r ? "selected" : ""}>${NOME[r]}</option>`).join("")}</select></h2>${grafCrescimento(pub, S.growRede)}</section>
-      <section><h2>${t("retention")}<span class="sp"></span>${comRet.length ? `<select id="retV">${comRet.map((v) => `<option value="${v.num}" ${S.retVideo === v.num ? "selected" : ""}>${v.num}</option>`).join("")}</select>` : ""}</h2>${grafRetencao(D.vid[S.retVideo])}</section>
-    </div>
-    ${ranking(LINHAS)}
-    ${ferramentas()}
-  </main>`;
+  const corpo = { hoje: () => abaHoje(alertas, recs), agenda: abaAgenda, resultados: () => abaResultados(pub, pub[0], COM, comRet), analise: () => abaAnalise(alertas, recs), ideias: abaIdeias, guia: abaGuia }[S.aba]();
+  $("#app").innerHTML = cabecalho() + `<main><p class="dica">${esc(DICA[S.aba][LANG === "pt" ? 0 : 1])}</p>${corpo}</main>`;
   document.querySelectorAll("details").forEach((d, i) => { if (abertos[i]) d.open = true; });
   scrollTo(0, rolagem);
-  ligar();
+  ligarCabecalho();
+  if ($("#fvnum")) preencherV();
 }
 
 function cabecalhoDeNovo() {
@@ -582,40 +745,88 @@ function ligarCabecalho() {
   $("#lang").onclick = () => { LANG = LANG === "pt" ? "en" : "pt"; localStorage.setItem("lang", LANG); document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en"; render(); };
   $("#sair") && ($("#sair").onclick = async () => { await sb.auth.signOut(); location.reload(); });
 }
-function ligar() {
-  ligarCabecalho();
-  $("#rankRede").onchange = (e) => { S.rankRede = e.target.value; render(); };
-  document.querySelectorAll("th[data-k]").forEach((th) => (th.onclick = () => { S.rankOrd = th.dataset.k; render(); }));
-  $("#growRede").onchange = (e) => { S.growRede = e.target.value; render(); };
-  $("#retV") && ($("#retV").onchange = (e) => { S.retVideo = e.target.value; render(); });
-  const preencherV = () => { const v = D.vid[$("#fvnum").value], f = $("#fv"); f.formato.value = v.formato || "fabula"; f.nota_gancho.value = v.nota_gancho ?? ""; f.tema.value = v.tema ?? ""; for (const k of ["flash_forward", "texto_gancho", "pergunta_sim_nao"]) f[k].checked = !!v[k]; };
-  $("#fvnum").onchange = preencherV; preencherV();
-  $("#fv").onsubmit = (e) => { e.preventDefault(); const f = e.target;
-    gravar(() => sb.from("videos").update({ formato: f.formato.value, nota_gancho: f.nota_gancho.value === "" ? null : +f.nota_gancho.value, tema: f.tema.value || null,
-      flash_forward: f.flash_forward.checked, texto_gancho: f.texto_gancho.checked, pergunta_sim_nao: f.pergunta_sim_nao.checked }).eq("num", f.num.value)); };
-  document.querySelectorAll("select[data-link]").forEach((s) => (s.onchange = () => { const [rede, id] = s.dataset.link.split("|"); if (s.value) gravar(() => sb.from("posts").update({ video_num: s.value }).eq("rede", rede).eq("post_id", id)); }));
-  $("#fm").onsubmit = (e) => { e.preventDefault(); const f = e.target, num = f.num.value, rede = f.rede.value;
-    const linha = { rede, fonte: "manual", lido_em: new Date().toISOString() };
-    let algum = false;
-    for (const k of ["views", "likes", "comentarios", "compartilhamentos", "salvos", "tempo_medio_s", "pct_assistido"]) if (f[k].value !== "") { linha[k] = +f[k].value; algum = true; }
-    if (!algum) return;
-    gravar(async () => {
-      let p = D.principal(num, rede);
-      if (!p) { p = { rede, post_id: `manual-${num}`, video_num: num }; const r = await sb.from("posts").upsert(p); if (r.error) return r; }
-      linha.post_id = p.post_id;
-      return sb.from("leituras").insert(linha);
-    }, () => f.reset());
-  };
-  $("#fs").onsubmit = (e) => { e.preventDefault(); const f = e.target;
-    const ls = REDES.filter((r) => f[r].value !== "").map((r) => ({ rede: r, seguidores: +f[r].value, fonte: "manual", lido_em: new Date().toISOString() }));
-    if (ls.length) gravar(() => sb.from("contas").insert(ls), () => f.reset()); };
+function preencherV() { const v = D.vid[$("#fvnum").value], f = $("#fv"); if (!v) return; f.formato.value = v.formato || "fabula"; f.nota_gancho.value = v.nota_gancho ?? ""; f.tema.value = v.tema ?? ""; for (const k of ["flash_forward", "texto_gancho", "pergunta_sim_nao"]) f[k].checked = !!v[k]; }
+
+// ---------- diálogo de vídeo (fica fora do #app para não sumir quando os dados atualizam) ----------
+let editNum = null;
+function abrirVideo(num) {
+  editNum = num || null;
+  const v = D.vid[num] || {}, f = $("#fd"), prox = String(Math.max(0, ...D.videos.map((x) => +x.num || 0)) + 1).padStart(3, "0");
+  $("#dtit").textContent = num ? L("Editar vídeo", "Edit video") : L("Novo vídeo", "New video");
+  f.num.value = v.num || prox; f.num.disabled = !!num;
+  f.data.value = v.data || ""; f.caso.value = v.caso || v.titulo || ""; f.gancho.value = v.gancho || "";
+  f.status.innerHTML = Object.keys(ST).map((k) => `<option value="${k}">${esc(stNome(k))}</option>`).join(""); f.status.value = v.status || "planejado";
+  f.duracao.value = v.duracao_s ?? ""; f.nota.value = v.nota || "";
+  for (const r of REDES) f["l_" + r].value = v.links?.[r] || "";
+  $("#dlg").showModal();
 }
 
-async function gravar(fn, depois) {
-  if (DEMO) { toast("Demo: nada é salvo"); return; }
+// ---------- eventos (delegados: valem para qualquer aba) ----------
+function ligar() {
+  document.addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-k]"); if (th) { S.rankOrd = th.dataset.k; render(); return; }
+    const b = e.target.closest("button"); if (!b) return;
+    const d = b.dataset;
+    if (b.id === "novo") abrirVideo(null);
+    else if (b.id === "dcan") $("#dlg").close();
+    else if (d.ed) abrirVideo(d.ed);
+    else if (d.ap) gravar(() => sb.from("videos").update({ status: "aprovado", aprovado_em: new Date().toISOString(), nota: null }).eq("num", d.ap), null, L("Aprovado! O Claude agenda às 12h.", "Approved!"));
+    else if (d.aj) { e.preventDefault(); const tx = $("#faj")?.txt.value.trim(); if (!tx) { $("#faj").txt.focus(); toast(L("Escreva o que mudar", "Write what to change")); return; }
+      gravar(() => sb.from("videos").update({ status: "ajuste", nota: tx, ajuste_em: new Date().toISOString() }).eq("num", d.aj), null, L("Ajuste enviado", "Change sent")); }
+    else if (d.up || d.dn) { const id = d.up || d.dn, ls = D.ideias.filter((i) => i.status !== "usada").sort((a, b) => (b.prioridade || 0) - (a.prioridade || 0) || (a.criada || "").localeCompare(b.criada || ""));
+      const k = ls.findIndex((i) => i.id === id), j = d.up ? k - 1 : k + 1; if (j < 0 || j >= ls.length) return;
+      const a = ls[k], o = ls[j], pa = o.prioridade || 0, po = a.prioridade || 0;
+      gravar(async () => { const r = await sb.from("ideias").update({ prioridade: pa === po ? pa + (d.up ? 1 : -1) : pa }).eq("id", a.id); if (r.error || pa === po) return r; return sb.from("ideias").update({ prioridade: po }).eq("id", o.id); }, null, ""); }
+    else if (d.use) gravar(() => sb.from("ideias").update({ status: "escolhida" }).eq("id", d.use), null, L("O Claude vai encaixar esse caso", "Claude will fit this story in"));
+    else if (d.deli) { if (confirm(L("Remover esta ideia?", "Remove this idea?"))) gravar(() => sb.from("ideias").delete().eq("id", d.deli), null, L("Ideia removida", "Removed")); }
+    else if (d.dela) { if (confirm(L("Remover este aprendizado?", "Remove this learning?"))) gravar(() => sb.from("aprendizados").delete().eq("id", d.dela), null, L("Removido", "Removed")); }
+  });
+  document.addEventListener("change", (e) => {
+    const s = e.target;
+    if (s.id === "growRede") { S.growRede = s.value; render(); }
+    else if (s.id === "retV") { S.retVideo = s.value; render(); }
+    else if (s.id === "rankRede") { S.rankRede = s.value; render(); }
+    else if (s.id === "fvnum") preencherV();
+    else if (s.dataset.st) gravar(() => sb.from("videos").update({ status: s.value }).eq("num", s.dataset.st), null, L("Status salvo", "Status saved"));
+    else if (s.dataset.link) { const [rede, id] = s.dataset.link.split("|"); if (s.value) gravar(() => sb.from("posts").update({ video_num: s.value }).eq("rede", rede).eq("post_id", id)); }
+  });
+  document.addEventListener("submit", (e) => {
+    const f = e.target; e.preventDefault();
+    if (f.id === "faj") $("#faj [data-aj]")?.click();
+    else if (f.id === "fv") gravar(() => sb.from("videos").update({ formato: f.formato.value, nota_gancho: f.nota_gancho.value === "" ? null : +f.nota_gancho.value, tema: f.tema.value || null,
+      flash_forward: f.flash_forward.checked, texto_gancho: f.texto_gancho.checked, pergunta_sim_nao: f.pergunta_sim_nao.checked }).eq("num", f.num.value));
+    else if (f.id === "fm") { const num = f.num.value, rede = f.rede.value, linha = { rede, fonte: "manual", lido_em: new Date().toISOString() };
+      let algum = false;
+      for (const k of ["views", "likes", "comentarios", "compartilhamentos", "salvos", "tempo_medio_s", "pct_assistido"]) if (f[k].value !== "") { linha[k] = +f[k].value; algum = true; }
+      if (!algum) return;
+      gravar(async () => {
+        let p = D.principal(num, rede);
+        if (!p) { p = { rede, post_id: `manual-${num}`, video_num: num }; const r = await sb.from("posts").upsert(p); if (r.error) return r; }
+        linha.post_id = p.post_id;
+        return sb.from("leituras").insert(linha);
+      }, () => f.reset()); }
+    else if (f.id === "fs") { const agora = new Date().toISOString();
+      const ls = REDES.filter((r) => f[r].value !== "").map((r) => ({ rede: r, seguidores: +f[r].value, fonte: "manual", lido_em: agora }));
+      const C = { ...(D.cfg.contas || {}) }; let mudou = false;
+      for (const k of ["tiktok30", "youtube90"]) if (f[k].value !== "" && +f[k].value !== C[k]) { C[k] = +f[k].value; mudou = true; }
+      if (!ls.length && !mudou) return;
+      gravar(async () => { if (ls.length) { const r = await sb.from("contas").insert(ls); if (r.error) return r; }
+        if (mudou) return sb.from("config").upsert({ chave: "contas", valor: { ...C, atualizado: agora }, atualizado_em: agora }); }); }
+    else if (f.id === "fi") gravar(() => sb.from("ideias").insert({ caso: f.caso.value.trim(), porque: f.porque.value.trim() || null, prioridade: 0, status: "fila" }), () => f.reset(), L("Ideia adicionada", "Idea added"));
+    else if (f.id === "fa") gravar(() => sb.from("aprendizados").insert({ texto: f.texto.value.trim(), fonte: "Maria Eduarda" }), () => f.reset(), L("Aprendizado salvo", "Saved"));
+    else if (f.id === "fd") { const num = f.num.value.trim().padStart(3, "0"), caso = f.caso.value.trim() || L("Sem título", "Untitled");
+      const links = Object.fromEntries(REDES.map((r) => [r, f["l_" + r].value.trim()]).filter(([, u]) => u));
+      const dados = { caso, data: f.data.value || null, gancho: f.gancho.value.trim() || null, status: f.status.value, duracao_s: f.duracao.value === "" ? null : +f.duracao.value, nota: f.nota.value.trim() || null, links };
+      gravar(() => editNum ? sb.from("videos").update(dados).eq("num", editNum) : sb.from("videos").insert({ num, titulo: caso, hora: "12:00", formato: "fabula", ...dados }),
+        () => $("#dlg").close(), editNum ? L("Vídeo salvo", "Saved") : L("Vídeo criado", "Created")); }
+  });
+}
+
+async function gravar(fn, depois, msg) {
+  if (DEMO) { toast("Demo: nada é salvo"); depois?.(); return; }
   const r = await fn();
   if (r?.error) { toast("Erro: " + r.error.message); return; }
-  toast(t("saved_toast")); depois?.(); await atualizar();
+  if (msg !== "") toast(msg || t("saved_toast")); depois?.(); await atualizar();
 }
 
 // ---------- atualização automática ----------
@@ -623,7 +834,7 @@ let tAtual = null;
 async function atualizar(flash) {
   try {
     D = indexar(await carregar());
-    if (document.activeElement?.closest("form")) { cabecalhoDeNovo(); setTimeout(() => atualizar(), 30e3); return; } // não apagar o que ela está digitando
+    if (document.activeElement?.closest("form") || $("#dlg")?.open) { cabecalhoDeNovo(); setTimeout(() => atualizar(), 30e3); return; } // não apagar o que ela está digitando
     render();
     if (flash) document.querySelectorAll(".card.novo, .live").forEach((el) => el.classList.add("flash"));
   } catch (e) { console.error(e); toast("Erro ao ler: " + (e.message || e)); }
@@ -632,6 +843,9 @@ function agendar() { clearTimeout(tAtual); tAtual = setTimeout(() => atualizar(t
 
 async function iniciar() {
   document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en";
+  const lerAba = () => { const h = location.hash.slice(1); S.aba = ABAS.some(([id]) => id === h) ? h : "hoje"; };
+  lerAba(); ligar();
+  addEventListener("hashchange", () => { lerAba(); if (D) { render(); scrollTo(0, 0); } });
   if (DEMO) { await atualizar(); setInterval(cabecalhoDeNovo, 60e3); return; }
   if (!CFG.SUPABASE_URL || !CFG.SUPABASE_KEY) { $("#app").innerHTML = `<p class="erro" style="text-align:center;margin-top:30vh">Falta preencher site/config.js</p>`; return; }
   const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
@@ -645,6 +859,10 @@ async function iniciar() {
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "leituras" }, agendar)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "contas" }, agendar)
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, agendar)
+    .on("postgres_changes", { event: "*", schema: "public", table: "videos" }, agendar)
+    .on("postgres_changes", { event: "*", schema: "public", table: "ideias" }, agendar)
+    .on("postgres_changes", { event: "*", schema: "public", table: "aprendizados" }, agendar)
+    .on("postgres_changes", { event: "*", schema: "public", table: "config" }, agendar)
     .subscribe();
   setInterval(cabecalhoDeNovo, 60e3);              // atualiza o "há X min"
   setInterval(() => atualizar(), 5 * 60e3);        // reserva, caso o tempo real caia
