@@ -64,6 +64,7 @@ Rode de novo sempre que houver vídeo novo. O robô também descobre os posts so
 2. Em **APIs e serviços → Biblioteca**, ative a **YouTube Data API v3** e a **YouTube Analytics API**.
 3. Configure a **Tela de consentimento OAuth**:
    - Tipo **Externo**, nome "Breu Metricas", com o seu e-mail.
+   - Em **Branding**, preencha a página inicial (o endereço do site) e a política de privacidade (`/privacidade.html` do site). Sem isso o Google não deixa publicar.
    - Depois clique em **Publicar app** (status "Em produção"). Se o app ficar em "Teste", o acesso vence a cada 7 dias.
 4. Crie a credencial em **Credenciais → Criar credenciais → ID do cliente OAuth**:
    - Tipo **App para computador**.
@@ -76,18 +77,19 @@ Rode de novo sempre que houver vídeo novo. O robô também descobre os posts so
    - Se o Google avisar "app não verificado": clique em *Avançado → Acessar*. O app é seu e só lê.
    - Depois clique em **Permitir**.
 
-## 6. Instagram — ~10 min
-1. Em developers.facebook.com, vá em **Meus apps → Criar app**:
-   - Caso de uso: **Gerenciar mensagens e conteúdo no Instagram**.
-   - Nome "Breu Metricas".
-2. Abra **Instagram → Configuração da API com login do Instagram**:
-   - Clique em **Adicionar conta**, entre no @breu.dos.casos e depois clique em **Gerar token**.
-   - O app pode ficar em modo de desenvolvimento, porque é só a sua conta.
-3. Copie o token e rode o comando abaixo. Cole o token quando ele pedir; o token não aparece na tela.
+## 6. Instagram — ~15 min
+Situação em 18/12/2026: o app "Breu Metricas" já existe na Meta. Falta o portfólio, que a Meta não deixa criar com uma conta do Facebook recém-criada.
+1. Em developers.facebook.com, abra **Meus apps → Breu Metricas → Casos de uso → Personalizar → Configuração da API com login unificado**.
+2. Crie o **portfólio empresarial** "Breu dos Casos" e ligue ao app. Se pedir CNPJ, documento ou cartão, pare.
+3. Em **Configure your app**, crie uma configuração:
+   - Adicione a permissão **instagram_manage_insights** (sem ela não vêm visualizações nem retenção).
+   - Tire as de anúncios e de publicar, se a Meta deixar. A de mensagens é obrigatória pela Meta; o robô não usa.
+4. Em **Gerar tokens de acesso**, adicione o @breu.dos.casos e aceite o convite no Instagram (Configurações → Apps e sites → Convites para testar). Depois clique em **Gerar token** e copie.
+5. Rode o comando abaixo. Com `--copiado`, ele lê o token que você acabou de copiar e limpa a área de transferência.
    ```powershell
-   C:\canais\.venv\Scripts\python.exe C:\canais\breu-dos-casos\metricas\coletor\autorizar_instagram.py
+   C:\canais\.venv\Scripts\python.exe C:\canais\breu-dos-casos\metricas\coletor\autorizar_instagram.py --copiado
    ```
-   O token vale 60 dias e o robô renova sozinho.
+   Se o token tiver vencimento, o robô avisa 10 dias antes; aí é só repetir os passos 4 e 5.
 
 ## 7. TikTok — quando quiser (a aprovação leva alguns dias)
 1. Em developers.tiktok.com, vá em **Manage apps → Connect an app**.

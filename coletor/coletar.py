@@ -10,7 +10,7 @@ from comum import ErroAPI, Supabase, agora, carregar_env, http, iso, ler_iso
 
 CAMPOS = ["views", "likes", "comentarios", "compartilhamentos", "salvos", "alcance",
           "tempo_medio_s", "pct_assistido", "inscritos_ganhos"]
-IG = "https://graph.instagram.com/v24.0"
+IG = "https://graph.instagram.com/v24.0"  # login antigo; o login unificado da Meta grava outro endereço em tokens.extra.base
 TT = "https://open.tiktokapis.com/v2"
 
 
@@ -196,26 +196,28 @@ def youtube(c, sb):
     return f"ok ({len(publicos)} vídeos)"
 
 
-# ---------- Instagram (API do Instagram com login do Instagram) ----------
+# ---------- Instagram (login unificado da Meta; ainda aceita o login antigo do Instagram) ----------
 def instagram(c, sb):
     tk = sb.token("instagram")
     if not tk or not tk.get("access_token"):
         return "sem token"
-    at = tk["access_token"]
+    at, ex = tk["access_token"], tk.get("extra") or {}
+    base, conta = ex.get("base") or IG, ex.get("ig_id") or "me"
+    unificado = "graph.facebook.com" in base
     exp = ler_iso(tk.get("expira_em"))
-    if exp and exp < agora() + timedelta(days=15):  # token longo vence em 60 dias: renova antes
+    if exp and exp < agora():
+        return "ERRO: token vencido — gerar outro no painel da Meta e rodar autorizar_instagram.py"
+    if not unificado and exp and exp < agora() + timedelta(days=15):  # token longo vence em 60 dias: renova antes
         r = http("GET", "https://graph.instagram.com/refresh_access_token",
                  params={"grant_type": "ig_refresh_token", "access_token": at})
         at = r["access_token"]
         sb.salvar_token("instagram", access_token=at,
                         expira_em=iso(agora() + timedelta(seconds=int(r.get("expires_in", 5184000)))))
-    if exp and exp < agora():
-        return "ERRO: token vencido — rodar autorizar_instagram.py"
 
-    eu = http("GET", f"{IG}/me", params={"fields": "followers_count", "access_token": at})
+    eu = http("GET", f"{base}/{conta}", params={"fields": "followers_count", "access_token": at})
     c.seguidores("instagram", num(eu.get("followers_count")))
 
-    midias = http("GET", f"{IG}/me/media", params={
+    midias = http("GET", f"{base}/{conta}/media", params={
         "fields": "id,caption,media_product_type,permalink,timestamp,like_count,comments_count",
         "limit": 50, "access_token": at}).get("data", [])
     antigos_ok = vencido(sb.estado("ig_antigos"), 6)
@@ -230,7 +232,7 @@ def instagram(c, sb):
             ins = None
             for met in ("views,reach,saved,shares,ig_reels_avg_watch_time", "views,reach,saved,shares"):
                 try:
-                    ins = http("GET", f"{IG}/{m['id']}/insights", params={"metric": met, "access_token": at})
+                    ins = http("GET", f"{base}/{m['id']}/insights", params={"metric": met, "access_token": at})
                     break
                 except ErroAPI:
                     continue
@@ -251,7 +253,8 @@ def instagram(c, sb):
         lidos += 1
     if antigos_ok:
         sb.marcar("ig_antigos")
-    return f"ok ({lidos} reels)"
+    dias = (exp - agora()).days if unificado and exp else None  # o token do login unificado não renova sozinho aqui
+    return f"ok ({lidos} reels" + (f"; token vence em {dias} dias, gerar outro)" if dias is not None and dias < 10 else ")")
 
 
 # ---------- TikTok (Display API) ----------
