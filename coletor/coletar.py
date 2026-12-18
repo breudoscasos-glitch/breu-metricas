@@ -172,19 +172,26 @@ def youtube(c, sb):
     if publicos and vencido(sb.estado("yt_analytics"), 3):
         hoje = agora().strftime("%Y-%m-%d")
         rel = "https://youtubeanalytics.googleapis.com/v2/reports"
+        falhas = 0
         for vid, data in publicos:
-            base = {"ids": "channel==MINE", "startDate": data, "endDate": hoje, "filters": f"video=={vid}"}
-            r = http("GET", rel, params={**base, "metrics": "views,averageViewDuration,averageViewPercentage,subscribersGained,shares"}, headers=h)
-            if r.get("rows"):
-                _, dur, pct, insc, comp = r["rows"][0]
-                c.leitura("youtube", vid, {"tempo_medio_s": dur, "pct_assistido": round(pct, 1),
-                                           "inscritos_ganhos": num(insc), "compartilhamentos": num(comp)})
-            r = http("GET", rel, params={**base, "dimensions": "elapsedVideoTimeRatio",
-                                         "metrics": "audienceWatchRatio,relativeRetentionPerformance"}, headers=h)
-            if r.get("rows"):
-                sb.insert("retencao_youtube", [{"post_id": vid, "posicao_pct": x[0], "audience_watch_ratio": x[1],
-                                                "relativa": x[2], "lido_em": iso(agora())} for x in r["rows"]],
-                          upsert=True, on_conflict="post_id,posicao_pct")
+            try:
+                base = {"ids": "channel==MINE", "startDate": data, "endDate": hoje, "filters": f"video=={vid}"}
+                r = http("GET", rel, params={**base, "metrics": "views,averageViewDuration,averageViewPercentage,subscribersGained,shares"}, headers=h)
+                if r.get("rows"):
+                    _, dur, pct, insc, comp = r["rows"][0]
+                    c.leitura("youtube", vid, {"tempo_medio_s": dur, "pct_assistido": round(pct, 1),
+                                               "inscritos_ganhos": num(insc), "compartilhamentos": num(comp)})
+                r = http("GET", rel, params={**base, "dimensions": "elapsedVideoTimeRatio",
+                                             "metrics": "audienceWatchRatio,relativeRetentionPerformance"}, headers=h)
+                if r.get("rows"):
+                    sb.insert("retencao_youtube", [{"post_id": vid, "posicao_pct": x[0], "audience_watch_ratio": x[1],
+                                                    "relativa": x[2], "lido_em": iso(agora())} for x in r["rows"]],
+                              upsert=True, on_conflict="post_id,posicao_pct")
+            except ErroAPI as e:  # um relatório que falha não derruba o resto; tenta de novo na próxima rodada
+                falhas += 1
+                print(f"youtube: relatório falhou ({e})")
+        if falhas:
+            return f"ok ({len(publicos)} vídeos; {falhas} sem relatório de retenção, tenta de novo)"
         sb.marcar("yt_analytics")
     return f"ok ({len(publicos)} vídeos)"
 

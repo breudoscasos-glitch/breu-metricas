@@ -1,5 +1,6 @@
 """Funções comuns: HTTP sem dependências, acesso ao Supabase e leitura do .env local.
 Nunca imprime tokens nem URLs com token."""
+import time
 import json
 import os
 import urllib.error
@@ -7,6 +8,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from http.client import IncompleteRead
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -27,6 +29,18 @@ class ErroAPI(Exception):
 
 
 def http(metodo, url, params=None, dados=None, form=None, headers=None, timeout=30):
+    """Só leituras (GET) são repetidas quando a conexão cai; gravar duas vezes poderia duplicar."""
+    vezes = 3 if metodo == "GET" else 1
+    for i in range(vezes):
+        try:
+            return _http(metodo, url, params, dados, form, headers, timeout)
+        except (ConnectionError, TimeoutError, IncompleteRead) as e:
+            if i == vezes - 1:
+                raise ErroAPI(f"{urllib.parse.urlparse(url).netloc}: conexão caiu ({type(e).__name__})") from None
+            time.sleep(2 * (i + 1))
+
+
+def _http(metodo, url, params, dados, form, headers, timeout):
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     corpo = None

@@ -1,6 +1,6 @@
 """Liga o YouTube (uma vez). Rodar no PC: uv run coletor/autorizar_youtube.py
 Abre o navegador para você entrar na conta do canal e permitir SÓ LEITURA. O token vai direto para o Supabase."""
-import http.server
+import http.server as servidor
 import secrets
 import threading
 import urllib.parse
@@ -22,7 +22,7 @@ def main():
     estado = secrets.token_urlsafe(16)
     recebido = {}
 
-    class H(http.server.BaseHTTPRequestHandler):
+    class H(servidor.BaseHTTPRequestHandler):
         def do_GET(self):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             if "code" in q or "error" in q:
@@ -38,7 +38,7 @@ def main():
         def log_message(self, *a):
             pass
 
-    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    srv = servidor.HTTPServer(("127.0.0.1", 0), H)
     redir = f"http://127.0.0.1:{srv.server_port}"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
         "client_id": cid, "redirect_uri": redir, "response_type": "code", "scope": ESCOPOS,
