@@ -1,0 +1,5 @@
+.env
+dados-locais/
+__pycache__/
+.vercel/
+site/demo.json

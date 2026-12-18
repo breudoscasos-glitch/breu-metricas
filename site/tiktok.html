@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>TikTok — código</title>
+<style>body{background:#05070b;color:#f5f1e8;font:16px system-ui;text-align:center;padding:12vh 20px}code{display:block;margin:18px auto;max-width:640px;word-break:break-all;background:#141a22;padding:14px;border-radius:8px;border:1px solid #E8A33D}button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#E8A33D;color:#1a1205;font-weight:600;cursor:pointer}</style></head>
+<body><h2>Breu dos Casos · TikTok</h2><p id="m">Copie o código abaixo e cole no terminal (ele não aparece lá ao colar).</p><code id="c"></code><button id="b">Copiar</button>
+<script>
+const q=new URLSearchParams(location.search), c=q.get("code");
+if(!c){document.getElementById("m").textContent="Sem código: "+(q.get("error_description")||q.get("error")||"abra pelo script autorizar_tiktok.py");document.getElementById("b").hidden=true}
+else document.getElementById("c").textContent=c;
+document.getElementById("b").onclick=()=>navigator.clipboard.writeText(c).then(()=>document.getElementById("b").textContent="Copiado ✓");
+history.replaceState(null,"",location.pathname);
+</script></body></html>
