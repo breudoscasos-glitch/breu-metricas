@@ -187,8 +187,8 @@ function analisar(linhas) {
       const outros = media(vals);
       if (vals.length < 2 || outros < 20) continue;
       const razao = x.m.views / outros;
-      if (razao >= 2 && x.m.views >= 200) alertas.push({ c: "hot", txt: `🔥 ${l.v.num} · ${NOME[rede]} ${t("hot").replace("{x}", fmt(razao, 1))}` });
-      else if (razao <= 0.5) alertas.push({ c: "cold", txt: `⚠️ ${l.v.num} · ${NOME[rede]} ${t("cold").replace("{x}", fmt(razao, 1))}` });
+      if (razao >= 2 && x.m.views >= 200) alertas.push({ c: "hot", txt: `${l.v.num} · ${NOME[rede]} ${t("hot").replace("{x}", fmt(razao, 1))}` });
+      else if (razao <= 0.5) alertas.push({ c: "cold", txt: `${l.v.num} · ${NOME[rede]} ${t("cold").replace("{x}", fmt(razao, 1))}` });
     }
   }
   if (pub.length < 2) return { alertas, recs };
@@ -359,10 +359,10 @@ function secaoFunciona(linhas) {
     : `<p><b>${melhor.v.num} · ${esc(melhor.v.titulo)}</b> is the best so far: ${fmt(melhor.vComum)} views in the first ${ic} h (${redesTxt}).${ultimos.length && pct > 0 ? ` The latest (${ultimos.map((l) => l.v.num).join(", ")}) are <b class="down">${pct}% lower</b> at the same age.` : ""}</p>`;
   const max = Math.max(...vars.flatMap((v) => v.gs.map((g) => g.views)), 1);
   const blocos = vars.map((v) => `<div class="var"><div class="vh"><b>${esc(v.nome)}</b>${v.razao ? ` <span class="muted">· ${t("best_is")}: ${esc(v.gs[0].nome)} (${vezes(v.razao)})</span>` : ""}${v.poucos ? ` <span class="tag">${t("few")}</span>` : ""}${v.igual ? ` <span class="tag" title="${LANG === "pt" ? "mesmos vídeos nos mesmos grupos: o efeito não dá para separar" : "same videos in the same groups: effects can't be separated"}">= ${esc(v.igual)}</span>` : ""}</div>
-    ${v.gs.map((g, i) => `<div class="gr"><span class="gl">${esc(g.nome)} <span class="muted">(${g.nums.join(", ")})</span></span><span class="gb"><i style="width:${Math.max(2, (g.views / max) * 100)}%;background:${i === 0 ? "var(--accent)" : "#4c545e"}"></i></span><span class="gv num">${fmt(g.views)}</span><span class="gv num muted">${g.ret != null ? fmt(g.ret, 0) + "%" : "—"}</span></div>`).join("")}</div>`).join("");
+    ${v.gs.map((g, i) => `<div class="gr"><span class="gl">${esc(g.nome)} <span class="muted">(${g.nums.join(", ")})</span></span><span class="gb"><i style="width:${Math.max(2, (g.views / max) * 100)}%;background:${i === 0 ? "var(--accent)" : "var(--s2)"}"></i></span><span class="gv num">${fmt(g.views)}</span><span class="gv num muted">${g.ret != null ? fmt(g.ret, 0) + "%" : "—"}</span></div>`).join("")}</div>`).join("");
   return `<section><h2>${t("works")}</h2>
     <div class="duo"><div><h3>${t("summary")}</h3>${resumo}${difs ? `<p class="muted" style="margin-bottom:4px">${t("diff_title")}:</p><ul class="difs">${difs}</ul>` : ""}</div>
-    <div class="muted" style="font-size:13px">${LANG === "pt" ? `Compara todos os vídeos <b>na mesma idade</b> (${ic} h depois de publicar), para o vídeo novo não perder só por ser novo. Quando falta leitura naquela hora exata, estima pela curva típica de Shorts (até o robô juntar leituras de 15 em 15 min). Barra = views somadas das redes que todos os vídeos têm (${redesTxt}); % = retenção média (YouTube/Instagram). Com poucos vídeos por grupo, trate como pista para testar, não como regra. Preencha tema, estrutura e nota do gancho em 🎬 Variáveis de produção.` : `Compares every video <b>at the same age</b> (${ic} h after publishing), so a new video isn't penalised for being new. Bar = views summed over the networks every video has (${redesTxt}); % = average retention (YouTube/Instagram). With few videos per group, treat it as a hint to test, not a rule.`}</div></div>
+    <div class="muted" style="font-size:13px">${LANG === "pt" ? `Compara todos os vídeos <b>na mesma idade</b> (${ic} h depois de publicar), para o vídeo novo não perder só por ser novo. Quando falta leitura naquela hora exata, estima pela curva típica de Shorts (até o robô juntar leituras de 15 em 15 min). Barra = views somadas das redes que todos os vídeos têm (${redesTxt}); % = retenção média (YouTube/Instagram). Com poucos vídeos por grupo, trate como pista para testar, não como regra. Preencha tema, estrutura e nota do gancho em Variáveis de produção.` : `Compares every video <b>at the same age</b> (${ic} h after publishing), so a new video isn't penalised for being new. Bar = views summed over the networks every video has (${redesTxt}); % = average retention (YouTube/Instagram). With few videos per group, treat it as a hint to test, not a rule.`}</div></div>
     <div class="vars">${blocos}</div></section>`;
 }
 
@@ -419,10 +419,10 @@ function grafCrescimento(linhas, rede) {
   const leg = [];
   outros.forEach((s, i) => { const c = cinzas[i % cinzas.length]; g += `<path d="${path(s.pts)}" fill="none" stroke="${c}" stroke-width="1.5"><title>${esc(s.l.v.num + " " + s.l.v.titulo)}</title></path>`; leg.push(`<span><i style="background:${c}"></i>${s.l.v.num}</span>`); });
   if (mediaPts.length) { g += `<path d="${path(mediaPts)}" fill="none" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="5 4"/>`; leg.push(`<span><i style="background:var(--text)"></i>${t("avg_others")}</span>`); }
-  g += `<path d="${path(novo.pts)}" fill="none" stroke="var(--accent)" stroke-width="3"><title>${esc(novo.l.v.num + " " + novo.l.v.titulo)}</title></path>`;
+  g += `<path d="${path(novo.pts)}" fill="none" stroke="var(--novo, var(--accent))" stroke-width="3"><title>${esc(novo.l.v.num + " " + novo.l.v.titulo)}</title></path>`;
   const u = novo.pts[novo.pts.length - 1];
-  g += `<circle cx="${X(u[0])}" cy="${Y(u[1])}" r="4" fill="var(--accent)"/>`;
-  leg.unshift(`<span style="color:var(--text)"><i style="background:var(--accent)"></i>${esc(novo.l.v.num + " · " + novo.l.v.titulo)}</span>`);
+  g += `<circle cx="${X(u[0])}" cy="${Y(u[1])}" r="4" fill="var(--novo, var(--accent))"/>`;
+  leg.unshift(`<span style="color:var(--text)"><i style="background:var(--novo, var(--accent))"></i>${esc(novo.l.v.num + " · " + novo.l.v.titulo)}</span>`);
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("growth")}">${g}</svg><div class="legend">${leg.join("")}</div><div class="muted" style="font-size:12px;margin-top:4px">${t("views")} × ${t("hours_after")}</div>`;
 }
 
@@ -462,9 +462,9 @@ function cardVideo(l, novo, com) {
   const v = l.v, pt_ = pontos(l, com || []);
   const nets = REDES.map((rede) => {
     const x = l.redes[rede], m = x.m;
-    if (!m) return `<div class="net vazio" style="--c:${COR[rede]}"><div class="h"><span>${NOME[rede]}</span></div><div class="v">${t("nodata")}</div></div>`;
+    if (!m) return `<div class="net vazio" style="--c:${COR[rede]}"><div class="h">${redeN(rede)}</div><div class="v">${t("nodata")}</div></div>`;
     const ret = retencao(rede, m);
-    return `<div class="net" style="--c:${COR[rede]}"><div class="h"><span>${x.p?.url ? `<a href="${esc(x.p.url)}" target="_blank" rel="noopener" style="color:inherit">${NOME[rede]} ${ic("seta")}</a>` : NOME[rede]}</span>${m.fonte === "manual" ? `<span title="${L("anotado à mão", "entered by hand")}">${ic("mao")}</span>` : ""}</div>
+    return `<div class="net" style="--c:${COR[rede]}"><div class="h"><span>${x.p?.url ? `<a href="${esc(x.p.url)}" target="_blank" rel="noopener" style="color:inherit">${redeN(rede)}</a>` : redeN(rede)}</span>${m.fonte === "manual" ? `<span title="${L("anotado à mão", "entered by hand")}">${ic("mao")}</span>` : ""}</div>
       <div class="v num">${fmt(m.views)}</div>
       <div class="d">${x.dh ? `<span class="up" title="${t("since")}">+${fmt(x.dh)}/h</span>` : "&nbsp;"}</div>
       <dl><dt>${t("likes")}</dt><dd>${fmt(m.likes)}</dd><dt>${t("coment")}</dt><dd>${fmt(m.comentarios)}</dd>
@@ -497,19 +497,19 @@ function ranking(linhas) {
 
 // ---------- painel: abas, agenda, aprovação, ideias, guia ----------
 const L = (pt, en) => (LANG === "pt" ? pt : en);
-const ST = { planejado: ["Planejado", "Planned", "#9aa3ad"], roteiro: ["Em produção", "In production", "#d9a441"], aguardando: ["Esperando você", "Waiting for you", "#E8A33D"],
-  ajuste: ["Ajuste pedido", "Change requested", "#e2665c"], aprovado: ["Aprovado", "Approved", "#5cc489"], agendado: ["Agendado", "Scheduled", "#6aaee8"], publicado: ["Publicado", "Published", "#f5f1e8"] };
+const ST = { planejado: ["Planejado", "Planned", "var(--s3)"], roteiro: ["Em produção", "In production", "var(--warn)"], aguardando: ["Esperando você", "Waiting for you", "var(--accent)"],
+  ajuste: ["Ajuste pedido", "Change requested", "var(--bad)"], aprovado: ["Aprovado", "Approved", "var(--good)"], agendado: ["Agendado", "Scheduled", "var(--info)"], publicado: ["Publicado", "Published", "var(--muted)"] };
 const PIPE = ["planejado", "roteiro", "aguardando", "aprovado", "agendado", "publicado"];
 const stNome = (s) => (ST[s] ? ST[s][LANG === "pt" ? 0 : 1] : s || "—");
-const chip = (s) => `<span class="chip" style="--c:${ST[s]?.[2] || "var(--muted)"}">${esc(stNome(s))}</span>`;
+const chip = (s) => `<span class="st" style="--c:${ST[s]?.[2] || "var(--muted)"}">${esc(stNome(s))}</span>`;
 const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
 const addDia = (s, n) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const fDia = (s, o = { weekday: "short", day: "2-digit", month: "2-digit" }) => { if (!s) return "—"; const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString(LANG === "pt" ? "pt-BR" : "en-US", { ...o, timeZone: "UTC" }); };
 const nomeV = (v) => v.caso || v.titulo || v.num;
 const linkHtml = (v) => {
   const l = v.links || {};
-  const xs = REDES.map((r) => { const u = l[r]; if (!u) return ""; return /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${NOME[r]}</a>` : `<span class="muted" title="${esc(u)}">${NOME[r]} ✓</span>`; }).filter(Boolean);
-  return xs.join(" · ") || `<span class="muted">—</span>`;
+  const xs = REDES.map((r) => { const u = l[r]; if (!u) return ""; return /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${redeN(r)}</a>` : `<span class="muted" title="${esc(u)}">${redeN(r)} ✓</span>`; }).filter(Boolean);
+  return xs.length ? `<span class="acoes" style="gap:4px 14px">${xs.join("")}</span>` : `<span class="muted">—</span>`;
 };
 const ABAS = [["hoje", "Hoje", "Today"], ["agenda", "Agenda", "Schedule"], ["resultados", "Resultados", "Results"], ["analise", "O que funciona", "What works"], ["ideias", "Ideias", "Ideas"], ["guia", "Guia", "Guide"]];
 const DICA = {
@@ -549,7 +549,7 @@ function metas() {
     ["youtube", L("Programa de Parcerias", "Partner Program"), [[seguidores("youtube") ?? C.youtube, 1000, L("inscritos", "subscribers")], [C.youtube90, 10000000, L("views de Shorts em 90 dias", "Shorts views in 90 days")]]],
     ["instagram", L("Meta do canal", "Channel goal"), [[seguidores("instagram") ?? C.instagram, 10000, L("seguidores", "followers")]]]];
   return `<section><h2>${L("Rumo à monetização", "Road to monetization")}</h2><div class="kpis">${ls.map(([r, prog, xs]) =>
-    `<div class="kpi" style="--c:${COR[r]}"><div class="lab">${NOME[r]} · ${esc(prog)}</div>${xs.map(([a, b, txt]) =>
+    `<div class="kpi" style="--c:${COR[r]}"><div class="lab">${iconeRede(r)}<span><b style="color:var(--text);font-weight:600">${NOME[r]}</b> ${esc(prog)}</span></div>${xs.map(([a, b, txt]) =>
       `<div class="meta-l"><b>${fmt(a)}</b> <span class="muted">${L("de", "of")} ${fmt(b)} ${esc(txt)}</span></div><div class="barra"><i style="width:${Math.min(100, ((+a || 0) / b) * 100).toFixed(1)}%"></i></div>`).join("")}</div>`).join("")}</div>
     <p class="muted small">${L("Views em 30/90 dias: anote na aba Resultados → Lançar números.", "30/90-day views: enter them in Results → Enter numbers.")}</p></section>`;
 }
@@ -583,7 +583,7 @@ function abaAnalise(alertas, recs) {
   const opV = D.videos.map((v) => `<option value="${v.num}">${v.num} · ${esc(nomeV(v).slice(0, 40))}</option>`).join("");
   return `<div class="duo">
       <section><h2>${t("recs")}</h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
-      <section><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic("alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="muted">—</p>`}</section>
+      <section><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic(a.c === "hot" ? "sobe" : a.c === "cold" ? "desce" : "alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="muted">—</p>`}</section>
     </div>
     ${secaoFunciona(LINHAS)}
     <section><details><summary>${ic("ajustes")} ${t("edit")}</summary><p class="muted small">${L("Preencha o que mudou em cada vídeo: a análise usa isso para achar o que funciona.", "Fill in what changed in each video: the analysis uses it.")}</p><form class="form" id="fv">
@@ -606,7 +606,7 @@ function abaIdeias() {
       <button class="prim">${L("Adicionar", "Add")}</button></form></section>
     <section><h2>${L("Fila", "Queue")} (${ls.length})${usadas ? `<span class="sp"></span><span class="muted small">${usadas} ${L("já usadas", "used")}</span>` : ""}</h2>
       ${ls.length ? `<div class="lista">${ls.map((i, k) => `<div class="ideia"><span class="pos">${k + 1}</span>
-        <div><b>${esc(i.caso)}</b>${i.status === "escolhida" ? ` <span class="chip" style="--c:var(--good)">${L("vai entrar", "chosen")}</span>` : ""}${i.porque ? `<div class="muted small">${esc(i.porque)}</div>` : ""}</div>
+        <div><b>${esc(i.caso)}</b>${i.status === "escolhida" ? ` <span class="st" style="--c:var(--good)">${L("vai entrar", "chosen")}</span>` : ""}${i.porque ? `<div class="muted small">${esc(i.porque)}</div>` : ""}</div>
         <div class="acoes"><button class="mini" data-up="${esc(i.id)}" aria-label="${L("Subir", "Up")}">${ic("cima")}</button><button class="mini" data-dn="${esc(i.id)}" aria-label="${L("Descer", "Down")}">${ic("baixo")}</button>
         ${i.status === "escolhida" ? "" : `<button class="mini ok" data-use="${esc(i.id)}">${L("Usar", "Use")}</button>`}<button class="mini" data-deli="${esc(i.id)}">${L("Remover", "Remove")}</button></div></div>`).join("")}</div>`
       : `<p class="muted">${L("Fila vazia. O Claude também adiciona ideias aqui.", "Empty. Claude also adds ideas here.")}</p>`}
@@ -656,7 +656,7 @@ function ferramentas() {
         <label>${L("Views TikTok (30 dias)", "TikTok views (30 days)")}<input name="tiktok30" type="number" min="0" value="${esc(C.tiktok30 ?? "")}"></label>
         <label>${L("Views Shorts (90 dias)", "Shorts views (90 days)")}<input name="youtube90" type="number" min="0" value="${esc(C.youtube90 ?? "")}"></label>
         <button>${t("save")}</button></form></details>
-    <details><summary>${ic("corrente")} ${t("link")} (${soltos.length})</summary>${soltos.length ? soltos.map((p) => `<div class="form"><span style="flex:1;min-width:240px">${NOME[p.rede]} · ${esc((p.titulo || p.post_id).slice(0, 80))}</span>
+    <details><summary>${ic("corrente")} ${t("link")} (${soltos.length})</summary>${soltos.length ? soltos.map((p) => `<div class="form"><span style="flex:1;min-width:240px;display:flex;gap:8px;align-items:center">${redeN(p.rede)} <span>${esc((p.titulo || p.post_id).slice(0, 80))}</span></span>
         <select data-link="${p.rede}|${p.post_id}"><option value="">${t("pick")}</option>${opV}</select></div>`).join("") : `<p class="muted">${t("none_link")}</p>`}</details>
   </section>`;
 }
@@ -669,8 +669,6 @@ const IC = {
   analise: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   ideias: '<path d="M9 18h6M10 21.5h4"/><path d="M12 2.5a6.5 6.5 0 0 0-3.9 11.7c.7.6 1.2 1.4 1.2 2.3h5.4c0-.9.5-1.7 1.2-2.3A6.5 6.5 0 0 0 12 2.5z"/>',
   guia: '<path d="M2.5 5.5c2.5-1.5 6-1.5 9.5.5 3.5-2 7-2 9.5-.5V19c-2.5-1.5-6-1.5-9.5.5-3.5-2-7-2-9.5-.5z"/><path d="M12 6v13.5"/>',
-  lua: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/>',
-  sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
   sair: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
   check: '<path d="M4.5 12.5l5 5 10-11"/>',
   lapis: '<path d="M4 20h4L19.5 8.5l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
@@ -684,9 +682,19 @@ const IC = {
   corrente: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   ajustes: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  sobe: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  desce: '<path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/>',
 };
 const ic = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ""}</svg>`;
-const TEMA = () => document.documentElement.dataset.tema || "escuro";
+// logos das redes: Simple Icons 13.21.0 (simpleicons.org, CC0), em uma cor só, a cor fixa de cada rede
+const IC_REDE = {
+  tiktok: "M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z",
+  youtube: "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z",
+  instagram: "M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077",
+};
+const iconeRede = (rede) => (IC_REDE[rede] ? `<svg class="icr" viewBox="0 0 24 24" aria-hidden="true" style="color:${COR[rede]}"><path d="${IC_REDE[rede]}"/></svg>` : "");
+// ícone + nome: o nome sempre aparece, a cor nunca é a única pista
+const redeN = (rede) => `<span class="redeN">${iconeRede(rede)}${NOME[rede] || esc(rede)}</span>`;
 
 function lateral() {
   const esperando = D.videos.filter((v) => v.status === "aguardando").length;
@@ -697,9 +705,27 @@ function lateral() {
     <nav class="abas" aria-label="${L("Seções", "Sections")}">${ABAS.map(([id, pt, en]) =>
       `<a href="#${id}" class="${S.aba === id ? "on" : ""}" ${S.aba === id ? 'aria-current="page"' : ""}>${ic(id)}<span>${L(pt, en)}</span>${badge[id] || ""}</a>`).join("")}</nav>
     <div class="side-pe">
-      <button id="tema" class="lig" aria-label="${L("Trocar tema claro/escuro", "Toggle light/dark")}">${ic("lua")}<span class="trilho"><i></i></span>${ic("sol")}</button>
-      <div class="pe-bt"><button id="lang" class="fantasma">${LANG === "pt" ? "EN" : "PT"}</button>${DEMO ? "" : `<button id="sair" class="fantasma" aria-label="${t("logout")}">${ic("sair")}</button>`}</div>
+      <div class="aparencia">
+        <span class="apTit" id="apTema">${L("Tema", "Theme")}</span>
+        <div class="temas" role="radiogroup" aria-labelledby="apTema">${TEMAS.map(([id, pt, en]) => {
+          const on = temaAtual() === id;
+          return `<button type="button" class="temaBt tema-${id}" role="radio" aria-checked="${on}" data-tema-op="${id}" title="${L(pt, en)}" aria-label="${L(pt, en)}"><i></i></button>`; }).join("")}</div>
+        <span class="apTit" id="apIdioma">${L("Idioma", "Language")}</span>
+        <div class="idioma" role="group" aria-labelledby="apIdioma">${[["pt", "PT"], ["en", "EN"]].map(([k, n]) =>
+          `<button type="button" data-lang="${k}" aria-pressed="${LANG === k}" lang="${k === "pt" ? "pt-BR" : "en"}">${n}</button>`).join("")}</div>
+        ${DEMO ? "" : `<button id="sair" class="fantasma sairBt" aria-label="${t("logout")}" title="${t("logout")}">${ic("sair")}</button>`}
+      </div>
     </div></aside>`;
+}
+
+// temas (todos escuros). A escolha fica salva só neste aparelho.
+const TEMAS = [["breu", "Breu", "Pitch"], ["ametista", "Ametista", "Amethyst"], ["lua", "Lua", "Moon"], ["musgo", "Musgo", "Moss"]];
+const temaAtual = () => document.documentElement.dataset.tema || "breu";
+function trocarTema(id) {
+  if (!TEMAS.some(([k]) => k === id)) return;
+  if (id === "breu") delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = id;
+  try { localStorage.setItem("temaPainel", id); } catch (_) {}
+  document.querySelectorAll("[data-tema-op]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.temaOp === id)));
 }
 
 function cabecalho() {
@@ -721,13 +747,13 @@ let SEQ = 0;
 function area(vals, cor, W = 220, H = 64) {
   const xs = vals.filter((v) => v != null);
   if (xs.length < 2) return `<div class="area-vazia">${L("aparece com 2+ vídeos", "shows with 2+ videos")}</div>`;
-  const max = Math.max(...xs, 1), n = xs.length, id = "g" + ++SEQ;
+  const max = Math.max(...xs, 1), n = xs.length;
   const P = xs.map((v, i) => [(i / (n - 1)) * W, H - 4 - (v / max) * (H - 10)]);
   let d = `M${P[0][0]},${P[0][1].toFixed(1)}`;
   for (let i = 1; i < n; i++) { const [x0, y0] = P[i - 1], [x1, y1] = P[i], cx = (x0 + x1) / 2; d += ` C${cx},${y0.toFixed(1)} ${cx},${y1.toFixed(1)} ${x1},${y1.toFixed(1)}`; }
   const u = P[n - 1];
-  return `<svg class="area" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cor}" stop-opacity=".45"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></linearGradient></defs>
-    <path d="${d} L${W},${H} L0,${H}Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${cor}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round"/><circle cx="${u[0]}" cy="${u[1]}" r="3.5" fill="${cor}"/></svg>`;
+  return `<svg class="area" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${d} L${W},${H} L0,${H}Z" fill="${cor}" fill-opacity=".12"/><path d="${d}" fill="none" stroke="${cor}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round"/><circle cx="${u[0]}" cy="${u[1]}" r="3.5" fill="${cor}"/></svg>`;
 }
 
 function publicados() { return LINHAS.filter((l) => l.pub && l.pub <= Date.now()).sort((a, b) => a.pub - b.pub); }
@@ -740,7 +766,7 @@ function kpis(linhas) {
     const dif = u && ant ? u.seguidores - ant.seguidores : null;
     const tot = linhas.reduce((s, l) => s + (l.redes[rede].m?.views || 0), 0);
     const serie = pubs.map((l) => l.redes[rede].m?.views ?? null);
-    return `<section class="card rede" style="--c:${COR[rede]}"><div class="rede-h"><span class="pt"></span><h2>${NOME[rede]}</h2></div>
+    return `<section class="card rede" style="--c:${COR[rede]}"><div class="rede-h">${iconeRede(rede)}<h2>${NOME[rede]}</h2></div>
       <div class="rede-n"><b class="big">${fmt(tot)}</b><span class="muted">${L("views no total", "total views")}</span></div>
       <p class="rede-s">${u ? `<b>${fmt(u.seguidores)}</b> ${t("followers").toLowerCase()}${dif ? ` <span class="${dif > 0 ? "up" : "down"}">${dif > 0 ? "+" : ""}${fmt(dif)} 24 h</span>` : ""}` : `<span class="muted">${L("seguidores ainda não lidos", "followers not read yet")}</span>`}</p>
       ${area(serie, COR[rede])}<p class="cap">${L("views por vídeo · antigo → novo", "views per video · old → new")}</p></section>`;
@@ -756,7 +782,7 @@ function donut(linhas) {
   return `<section class="card donut"><h2>${L("Views por rede", "Views by network")}</h2>
     <div class="donut-c"><svg viewBox="0 0 140 140" role="img" aria-label="${L("Views por rede", "Views by network")}"><circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--trilho)" stroke-width="16"/>${arcos}
       <text x="70" y="64" text-anchor="middle" class="dl">${L("Total", "Total")}</text><text x="70" y="86" text-anchor="middle" class="dv">${fmt(soma)}</text></svg></div>
-    <ul class="leg-d">${tots.map(([r, v]) => `<li><span class="pt" style="--c:${COR[r]}"></span>${NOME[r]}<b>${fmt(v)}</b><span class="muted">${soma ? fmt((v / soma) * 100, 0) + "%" : "—"}</span></li>`).join("")}</ul></section>`;
+    <ul class="leg-d">${tots.map(([r, v]) => `<li>${redeN(r)}<b>${fmt(v)}</b><span class="muted">${soma ? fmt((v / soma) * 100, 0) + "%" : "—"}</span></li>`).join("")}</ul></section>`;
 }
 
 function barras() {
@@ -792,7 +818,7 @@ function heroVideo() {
   if (!f) return `<section class="card hero"><h2>${L("Próximo vídeo", "Next video")}</h2><p class="hero-t">${L("Nada na fila", "Nothing queued")}</p>
     <p class="muted">${L("Adicione um vídeo na Agenda ou escolha um caso em Ideias.", "Add a video in Schedule or pick one in Ideas.")}</p></section>`;
   const i = PIPE.indexOf(f.status === "ajuste" ? "aguardando" : f.status);
-  const pipe = PIPE.map((p, k) => `<li class="${f.status === "ajuste" && k === i ? "erro" : k < i ? "ok" : k === i ? "now" : ""}">${k < i ? ic("check") : ""}${esc(stNome(p))}</li>`).join("");
+  const pipe = PIPE.map((p, k) => `<li class="${f.status === "ajuste" && k === i ? "erro" : k < i ? "ok" : k === i ? "now" : ""}">${k < i ? ic("check") : k === i ? "<i></i>" : ""}${esc(stNome(p))}</li>`).join("");
   let ac;
   if (f.status === "aguardando") ac = `<div class="decide"><button class="prim grande" data-ap="${esc(f.num)}">${ic("check")} ${L("Aprovar e agendar às", "Approve and schedule at")} ${esc(f.hora || "12:00")}</button></div>
     <form id="faj" class="ajuste"><label>${L("Ou peça um ajuste", "Or ask for a change")}<textarea name="txt" rows="2" placeholder="${L("Ex.: a voz correu no começo; troca o gancho", "E.g.: voice too fast at the start")}"></textarea></label>
@@ -813,7 +839,7 @@ function abaHoje(alertas, recs) {
     <div class="g-2">${barras()}${semana()}</div>
     <div class="g-2">
       <section class="card"><h2>${t("recs")}<span class="sp"></span><a href="#analise" class="lk-mais">${L("análise completa", "full analysis")} ${ic("seta")}</a></h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
-      <section class="card"><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic("alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="ok-tudo">${ic("check")} ${L("Nenhum vídeo fora do normal agora.", "No video out of the ordinary right now.")}</p>`}</section>
+      <section class="card"><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic(a.c === "hot" ? "sobe" : a.c === "cold" ? "desce" : "alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="ok-tudo">${ic("check")} ${L("Nenhum vídeo fora do normal agora.", "No video out of the ordinary right now.")}</p>`}</section>
     </div>
     ${metas()}`;
 }
@@ -840,8 +866,6 @@ function cabecalhoDeNovo() {
   h.outerHTML = cabecalho(); ligarCabecalho();
 }
 function ligarCabecalho() {
-  $("#lang").onclick = () => { LANG = LANG === "pt" ? "en" : "pt"; localStorage.setItem("lang", LANG); document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en"; render(); };
-  $("#tema") && ($("#tema").onclick = () => { const n = TEMA() === "claro" ? "escuro" : "claro"; document.documentElement.dataset.tema = n; localStorage.setItem("tema", n); });
   $("#sair") && ($("#sair").onclick = async () => { await sb.auth.signOut(); location.reload(); });
 }
 function preencherV() { const v = D.vid[$("#fvnum").value], f = $("#fv"); if (!v) return; f.formato.value = v.formato || "fabula"; f.nota_gancho.value = v.nota_gancho ?? ""; f.tema.value = v.tema ?? ""; for (const k of ["flash_forward", "texto_gancho", "pergunta_sim_nao"]) f[k].checked = !!v[k]; }
@@ -866,6 +890,8 @@ function ligar() {
     const th = e.target.closest("th[data-k]"); if (th) { S.rankOrd = th.dataset.k; render(); return; }
     const b = e.target.closest("button"); if (!b) return;
     const d = b.dataset;
+    if (d.temaOp) { trocarTema(d.temaOp); return; }
+    if (d.lang) { if (d.lang !== LANG) { LANG = d.lang; try { localStorage.setItem("lang", LANG); } catch (_) {} document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en"; render(); } return; }
     if (b.id === "novo") abrirVideo(null);
     else if (b.id === "dcan") $("#dlg").close();
     else if (d.ed) abrirVideo(d.ed);
