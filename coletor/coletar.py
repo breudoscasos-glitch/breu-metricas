@@ -26,7 +26,8 @@ def casar(texto, videos):
     if not n:
         return None
     for v in videos:
-        for chave in (v.get("gancho"), v.get("titulo")):
+        falas = v.get("falas") or [{}]  # a legenda às vezes começa pela 1ª frase falada
+        for chave in (v.get("gancho"), v.get("titulo"), falas[0].get("texto")):
             c = norm(chave)[:40]
             if len(c) >= 15 and c in n:
                 return v["num"]
@@ -51,7 +52,7 @@ def num(x):
 class Coleta:
     def __init__(self, sb):
         self.sb = sb
-        self.videos = sb.select("videos", select="num,titulo,gancho,duracao_s,duracao_ig_s,velocidade_ig")
+        self.videos = sb.select("videos", select="num,titulo,gancho,falas,duracao_s,duracao_ig_s,velocidade_ig")
         self.posts = {(p["rede"], p["post_id"]): p for p in sb.select("posts")}
         self.ultima = {(l["rede"], l["post_id"]): l for l in sb.select("ultima_leitura")}
         self.ultimo_seg = {}
@@ -67,20 +68,27 @@ class Coleta:
                  "video_num": casar(titulo, self.videos)}
             self.sb.insert("posts", [p], upsert=True, on_conflict="rede,post_id")
             self.posts[chave] = p
-            # números digitados à mão antes de a API achar o post: passam para o post de verdade
-            manual = (rede, f"manual-{p['video_num']}")
-            if p["video_num"] and manual in self.posts:
-                f = {"rede": f"eq.{rede}", "post_id": f"eq.{manual[1]}"}
-                self.sb.update("leituras", f, {"post_id": post_id})
-                self.sb.delete("posts", f)
-                del self.posts[manual]
+            self.juntar_manual(p)
         else:
             p = self.posts[chave]
             mud = {k: v for k, v in {"titulo": (titulo or "")[:300], "url": url, "publicado_em": publicado_em,
                                      "duracao_s": duracao_s}.items() if v and p.get(k) != v}
+            if not p.get("video_num") and casar(titulo, self.videos):
+                mud["video_num"] = casar(titulo, self.videos)
             if mud:
                 self.sb.update("posts", {"rede": f"eq.{rede}", "post_id": f"eq.{post_id}"}, mud)
                 p.update(mud)
+            if "video_num" in mud:
+                self.juntar_manual(p)
+
+    def juntar_manual(self, p):
+        """Números digitados à mão antes de a API achar o post passam para o post de verdade."""
+        manual = (p["rede"], f"manual-{p['video_num']}")
+        if p["video_num"] and manual in self.posts:
+            f = {"rede": f"eq.{p['rede']}", "post_id": f"eq.{manual[1]}"}
+            self.sb.update("leituras", f, {"post_id": p["post_id"]})
+            self.sb.delete("posts", f)
+            del self.posts[manual]
 
     def leitura(self, rede, post_id, valores):
         """Junta com a última leitura (para manter campos que não vieram agora) e só grava se algo mudou."""
