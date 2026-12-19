@@ -225,18 +225,30 @@ def instagram(c, sb):
     eu = http("GET", f"{base}/{conta}", params={"fields": "followers_count", "access_token": at})
     c.seguidores("instagram", num(eu.get("followers_count")))
 
-    midias = http("GET", f"{base}/{conta}/media", params={
-        "fields": "id,caption,media_product_type,permalink,timestamp,like_count,comments_count",
-        "limit": 50, "access_token": at}).get("data", [])
+    # A lista vem em páginas de 50, da mais nova para a mais antiga. A 1ª página é lida em toda coleta; as seguintes
+    # (até 200 mídias) só 1 vez por dia, para os reels antigos não congelarem sem gastar o limite de chamadas da Meta.
+    todas_pag = vencido(sb.estado("ig_paginas"), 24)
+    midias, apos = [], None
+    for _ in range(4 if todas_pag else 1):
+        p = {"fields": "id,caption,media_product_type,permalink,timestamp,like_count,comments_count",
+             "limit": 50, "access_token": at}
+        if apos:
+            p["after"] = apos
+        r = http("GET", f"{base}/{conta}/media", params=p)
+        pag = r.get("data", [])
+        midias += pag
+        apos = ((r.get("paging") or {}).get("cursors") or {}).get("after")
+        if not apos or len(pag) < 50:
+            break
     antigos_ok = vencido(sb.estado("ig_antigos"), 6)
     lidos = 0
-    for m in midias:
+    for i, m in enumerate(midias):
         if m.get("media_product_type") != "REELS":
             continue
         c.post("instagram", m["id"], m.get("caption", ""), m.get("permalink"), m.get("timestamp"))
         val = {"likes": num(m.get("like_count")), "comentarios": num(m.get("comments_count"))}
         novo = ler_iso(m["timestamp"]) > agora() - timedelta(days=14)
-        if novo or antigos_ok:
+        if novo or antigos_ok or i >= 50:  # além da 1ª página só chega 1 vez por dia: lê tudo
             ins = None
             for met in ("views,reach,saved,shares,ig_reels_avg_watch_time", "views,reach,saved,shares"):
                 try:
@@ -261,6 +273,8 @@ def instagram(c, sb):
         lidos += 1
     if antigos_ok:
         sb.marcar("ig_antigos")
+    if todas_pag:
+        sb.marcar("ig_paginas")
     dias = (exp - agora()).days if unificado and exp else None  # o token do login unificado não renova sozinho aqui
     return f"ok ({lidos} reels" + (f"; token vence em {dias} dias, gerar outro)" if dias is not None and dias < 10 else ")")
 
