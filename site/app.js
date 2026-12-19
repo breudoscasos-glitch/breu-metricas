@@ -19,7 +19,7 @@ const T = {
     manual: "Anotar números à mão", link: "Posts sem vídeo ligado", edit: "Variáveis de produção",
     save: "Salvar", saved: "Salvo", video: "Vídeo", network: "Rede", format: "Formato", fable: "fábula", real: "caso real",
     published: "publicado", notpub: "não publicado", since: "desde a última hora", nodata: "sem dados ainda",
-    avg_others: "média dos anteriores", hours_after: "horas depois de publicar", leaving: "saem aqui",
+    avg_others: "normal do canal (mediana dos 10 anteriores)", hours_after: "horas depois de publicar", leaving: "saem aqui",
     phrase: "frase", noret: "A curva de retenção do YouTube chega 1–2 dias depois de publicar.",
     norecs: "Ainda há poucos dados para comparar. As recomendações aparecem quando houver 2+ vídeos com números.",
     login_t: "Entrar no painel", login_p: "Digite seu e-mail: chega um link de acesso (sem senha).", send: "Enviar link",
@@ -44,7 +44,7 @@ const T = {
     manual: "Enter numbers by hand", link: "Posts not linked to a video", edit: "Production variables",
     save: "Save", saved: "Saved", video: "Video", network: "Network", format: "Format", fable: "fable", real: "true crime",
     published: "published", notpub: "not published", since: "in the last hour", nodata: "no data yet",
-    avg_others: "average of previous", hours_after: "hours after publishing", leaving: "leave here",
+    avg_others: "channel's normal (median of the previous 10)", hours_after: "hours after publishing", leaving: "leave here",
     phrase: "line", noret: "YouTube's retention curve arrives 1–2 days after publishing.",
     norecs: "Not enough data to compare yet. Recommendations show up once 2+ videos have numbers.",
     login_t: "Sign in", login_p: "Type your e-mail: you'll get a sign-in link (no password).", send: "Send link",
@@ -70,20 +70,33 @@ const fmt = (n, d = 0) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleStr
 const ms = (s) => (s ? new Date(s).getTime() : null);
 const dataHora = (s) => new Date(s).toLocaleString(LANG === "pt" ? "pt-BR" : "en-US", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const idade = (ms_) => { const m = Math.max(0, Math.round(ms_ / 60000)); return m < 60 ? `${m} ${t("min")}` : m < 2880 ? `${Math.floor(m / 60)} ${t("h")}${m % 60 ? " " + (m % 60) + " " + t("min") : ""}` : `${Math.floor(m / 1440)} ${t("d")}`; };
+const mediana = (a) => { const b = a.filter((x) => x != null && !isNaN(x)).sort((x, y) => x - y); if (!b.length) return null; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const media = (a) => { const b = a.filter((x) => x != null && !isNaN(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
 function toast(msg) { const el = $("#toast"); el.textContent = msg; el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 2500); }
 
 // ---------- dados ----------
 let sb = null, D = null;
 const S = { rankRede: "todas", rankOrd: "v24", growRede: "youtube", retVideo: null, aba: "hoje", video: null, selVideo: null, periodo: (() => { try { return localStorage.getItem("periodoHoje") || "24h"; } catch (_) { return "24h"; } })(),
+  perAna: (() => { try { const v = localStorage.getItem("periodoAnalise"); return ["7d", "30d", "total", "datas"].includes(v) ? v : "7d"; } catch (_) { return "7d"; } })(),
   perIni: (() => { try { return localStorage.getItem("perIni"); } catch (_) { return null; } })(), perFim: (() => { try { return localStorage.getItem("perFim"); } catch (_) { return null; } })() };
 
+// Lê a tabela inteira em páginas de 1000. Com ordem, pede o total antes e baixa até 6 páginas ao mesmo tempo.
+// A ordem precisa ser por uma coluna sem repetição (id): com lido_em, linhas da mesma coleta empatam e podem
+// aparecer duas vezes ou sumir na virada de página.
 async function todas(tabela, ordem) {
+  if (ordem) {
+    const { count, error } = await sb.from(tabela).select("*", { count: "exact", head: true });
+    if (error) throw error;
+    const pags = Math.ceil((count || 0) / 1000) + 1, out = new Array(pags);
+    for (let i = 0; i < pags; i += 6) {
+      const lote = await Promise.all(Array.from({ length: Math.min(6, pags - i) }, (_, k) => sb.from(tabela).select("*").order(ordem, { ascending: true }).range((i + k) * 1000, (i + k) * 1000 + 999)));
+      lote.forEach((r, k) => { if (r.error) throw r.error; out[i + k] = r.data; });
+    }
+    return out.flat();
+  }
   const out = []; let de = 0;
   for (;;) {
-    let q = sb.from(tabela).select("*").range(de, de + 999);
-    if (ordem) q = q.order(ordem, { ascending: true });
-    const { data, error } = await q;
+    const { data, error } = await sb.from(tabela).select("*").range(de, de + 999);
     if (error) throw error;
     out.push(...data);
     if (data.length < 1000) return out;
@@ -98,12 +111,34 @@ async function carregar() {
       ideias: j.ideias || [], aprendizados: j.aprendizados || [], config: j.config || [],
       coleta: j.coleta || { terminada_em: new Date(Date.now() - 6 * 60e3).toISOString(), status: { youtube: "ok (demo)", instagram: "ok (demo)", tiktok: "sem token (números à mão no painel)" } } };
   }
+  // As leituras e as contas só crescem: depois da primeira carga, busca só as linhas novas (id maior que o último visto).
+  // A carga completa se repete a cada 30 min, ou quando um post anotado à mão some (o robô juntou as leituras dele
+  // ao post de verdade, mudando linhas antigas).
+  const inc = CARGA && Date.now() - CARGA.quando < 30 * 60e3;
   const [videos, posts, leituras, contas, retencao, ideias, aprendizados, config, col] = await Promise.all([
-    todas("videos"), todas("posts"), todas("leituras", "lido_em"), todas("contas", "lido_em"), todas("retencao_youtube"),
-    todas("ideias"), todas("aprendizados"), todas("config"),
+    todas("videos"), todas("posts"), inc ? depoisDe("leituras", CARGA.maxL) : todas("leituras", "id"), inc ? depoisDe("contas", CARGA.maxC) : todas("contas", "id"),
+    todas("retencao_youtube"), todas("ideias"), todas("aprendizados"), todas("config"),
     sb.from("coletas").select("*").order("terminada_em", { ascending: false }).limit(1),
   ]);
-  return { videos, posts, leituras, contas, retencao, ideias, aprendizados, config, coleta: col.data?.[0] || null };
+  const chaves = new Set(posts.map((p) => p.rede + "|" + p.post_id));
+  if (inc && CARGA.manuais.some((k) => !chaves.has(k))) { CARGA = null; return carregar(); }
+  const L2 = inc ? CARGA.leituras.concat(leituras) : leituras, C2 = inc ? CARGA.contas.concat(contas) : contas;
+  let maxL = 0, maxC = 0;
+  for (const l of L2) if (l.id > maxL) maxL = l.id;
+  for (const c of C2) if (c.id > maxC) maxC = c.id;
+  CARGA = { leituras: L2, contas: C2, maxL, maxC, quando: inc ? CARGA.quando : Date.now(), manuais: posts.filter((p) => String(p.post_id).startsWith("manual-")).map((p) => p.rede + "|" + p.post_id) };
+  return { videos, posts, leituras: L2, contas: C2, retencao, ideias, aprendizados, config, coleta: col.data?.[0] || null };
+}
+let CARGA = null;
+async function depoisDe(tabela, id) {
+  const out = [];
+  for (;;) {
+    const { data, error } = await sb.from(tabela).select("*").gt("id", id).order("id", { ascending: true }).limit(1000);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+    id = data[data.length - 1].id;
+  }
 }
 
 function indexar(d) {
@@ -124,6 +159,18 @@ function indexar(d) {
   // primeira leitura: laço simples (Math.min(...lista) estoura a pilha com ~100 mil leituras, ou menos no iPhone)
   d.desde = null;
   for (const l of d.leituras) { const t = ms(l.lido_em); if (t && (d.desde == null || t < d.desde)) d.desde = t; }
+  // cada série guarda os instantes e as views em arrays, para a busca binária (com meses de dados, varrer a série toda a cada conta deixa o painel lento)
+  for (const k in d.serie) {
+    const sr = d.serie[k]; sr.T = []; sr.V = []; sr.manual = true;
+    for (const l of sr) { if (l.fonte !== "manual") sr.manual = false; if (l.views != null) { sr.T.push(ms(l.lido_em)); sr.V.push(+l.views); } }
+  }
+  // até quando cada rede foi lida pelo robô. O robô só grava quando algum número muda, então "sem leitura nova" num post
+  // quer dizer "não mudou", e não "sem dados": a série vale, parada, até a última coleta que deu certo naquela rede.
+  d.ultApi = {};
+  for (const l of d.leituras) if (l.fonte !== "manual") { const t = ms(l.lido_em); if (t && !(d.ultApi[l.rede] >= t)) d.ultApi[l.rede] = t; }
+  d.coletaOk = {};
+  const fimCol = ms(d.coleta?.terminada_em);
+  for (const r of REDES) d.coletaOk[r] = fimCol && String(d.coleta?.status?.[r] || "").startsWith("ok") ? fimCol : null;
   d.cfg = Object.fromEntries((d.config || []).map((c) => [c.chave, c.valor || {}]));
   return d;
 }
@@ -137,26 +184,74 @@ function atual(rede, post) {
   return r;
 }
 function pubMs(v, rede, post) { return ms(post?.publicado_em) || ms(v.publicado_em); }
-function viewsEm(rede, post, pub, h) {
-  const s = (post && D.serie[rede + "|" + post.post_id]) || [];
-  if (!pub || !s.length) return null;
-  const alvo = pub + h * HORA;
-  const pts = [[pub, 0], ...s.filter((l) => l.views != null).map((l) => [ms(l.lido_em), l.views])];
-  if (pts[pts.length - 1][0] < alvo - 0.25 * h * HORA) return null; // ainda não chegou nessa idade
-  // Interpola numa escala de tempo "curva típica de Short" (cresce rápido nas primeiras ~12 h e depois desacelera).
-  // Com leituras de 15 em 15 min isso é praticamente linear; com poucas leituras à mão evita subestimar as primeiras horas.
-  const F = (x) => 1 - Math.exp(-Math.max(0, x - pub) / (12 * HORA));
-  for (let i = 1; i < pts.length; i++) {
-    if (pts[i][0] >= alvo) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; const f0 = F(x0), f1 = F(x1); return f1 === f0 ? y1 : y0 + ((y1 - y0) * (F(alvo) - f0)) / (f1 - f0); }
-  }
-  return pts[pts.length - 1][1];
+const serieDe = (rede, post) => (post && D.serie[rede + "|" + post.post_id]) || null;
+// publicação do post; o post anotado à mão não tem data própria e usa a do vídeo
+const pubPost = (p) => ms(p?.publicado_em) || ms(D.vid[p?.video_num]?.publicado_em) || null;
+// até quando a série de um post vale: a última coleta boa da rede (post lido pelo robô) ou a última anotação (post à mão)
+function fimSerie(rede, post) {
+  const s = serieDe(rede, post); if (!s?.T.length) return null;
+  const ult = s.T[s.T.length - 1];
+  return s.manual ? ult : Math.max(ult, D.coletaOk[rede] || D.ultApi[rede] || ult);
 }
+// a rede está sem números automáticos (sem conexão, erro ou robô parado): desde quando
+function redeParada(rede) {
+  if (D.coletaOk[rede] && Date.now() - D.coletaOk[rede] < 3 * HORA) return null;
+  if (D.ultApi[rede] && Date.now() - D.ultApi[rede] < 2 * HORA) return null; // uma coleta que falhou de passagem não conta
+  return { desde: D.ultApi[rede] || null };
+}
+// primeiro índice com T[i] > t
+function busca(T, t) { let a = 0, b = T.length; while (a < b) { const m = (a + b) >> 1; if (T[m] <= t) a = m + 1; else b = m; } return a; }
+// views de um post num instante. O robô só grava quando um número muda: em intervalos curtos (até 3 h) entre duas
+// leituras o valor estava parado e subiu no fim (degrau). Num buraco longo (robô parado) ou entre anotações à mão,
+// as views do intervalo se espalham pela curva típica de Short, em vez de caírem todas na leitura seguinte. Antes da primeira leitura: parte de 0 na publicação,
+// se o post saiu depois que a coleta começou; senão usa a primeira leitura como base (não dá para saber o antes).
+function viewsAt(rede, post, t) {
+  const s = serieDe(rede, post); if (!s?.T.length) return null;
+  const T = s.T, V = s.V, n = T.length;
+  if (t >= T[n - 1]) return V[n - 1];
+  if (t < T[0]) {
+    const pub = pubPost(post);
+    if (pub && t <= pub) return 0;
+    if (pub && D.desde && pub >= D.desde - HORA) return (V[0] * (t - pub)) / (T[0] - pub);
+    return V[0];
+  }
+  const i = busca(T, t) - 1;
+  if (!s.manual && T[i + 1] - T[i] <= 3 * HORA) return V[i];
+  const pub = pubPost(post);
+  if (pub) {
+    const F = (x) => 1 - Math.exp(-Math.max(0, x - pub) / (12 * HORA)), f0 = F(T[i]), f1 = F(T[i + 1]);
+    if (f1 - f0 > 1e-6) return V[i] + ((V[i + 1] - V[i]) * (F(t) - f0)) / (f1 - f0);
+  }
+  return V[i] + ((V[i + 1] - V[i]) * (t - T[i])) / (T[i + 1] - T[i]);
+}
+const MEMO = new Map(); // viewsEm de cada post e idade, refeito a cada render
+function viewsEm(rede, post, pub, h) {
+  const s = serieDe(rede, post);
+  if (!pub || !s?.T.length) return null;
+  const chave = rede + "|" + post.post_id + "|" + pub + "|" + h;
+  if (MEMO.has(chave)) return MEMO.get(chave);
+  const alvo = pub + h * HORA, fim = fimSerie(rede, post), T = s.T, V = s.V, n = T.length;
+  let r;
+  if (fim < alvo - 0.25 * h * HORA) r = null; // ainda não chegou nessa idade
+  else if (alvo >= T[n - 1]) r = V[n - 1];
+  else {
+    // Interpola numa escala de tempo "curva típica de Short" (cresce rápido nas primeiras ~12 h e depois desacelera).
+    // Com leituras de 15 em 15 min isso é praticamente linear; com poucas leituras à mão evita subestimar as primeiras horas.
+    const F = (x) => 1 - Math.exp(-Math.max(0, x - pub) / (12 * HORA));
+    const i = busca(T, alvo);
+    const [x0, y0] = i === 0 ? [pub, 0] : [T[i - 1], V[i - 1]], [x1, y1] = [T[i], V[i]];
+    const f0 = F(x0), f1 = F(x1);
+    r = f1 === f0 ? y1 : y0 + ((y1 - y0) * (F(alvo) - f0)) / (f1 - f0);
+  }
+  MEMO.set(chave, r);
+  return r;
+}
+// views na última hora; nada se a rede estiver parada há mais de 2 h (senão um salto velho aparece como ritmo atual)
 function variacaoHora(rede, post) {
-  const s = (post && D.serie[rede + "|" + post.post_id]) || [];
-  const ult = s.filter((l) => l.views != null).pop();
-  if (!ult) return null;
-  const base = s.filter((l) => l.views != null && ms(l.lido_em) <= ms(ult.lido_em) - 50 * 60e3).pop();
-  return base ? ult.views - base.views : null;
+  const fim = fimSerie(rede, post);
+  if (!fim || Date.now() - fim > 2 * HORA) return null;
+  const a = viewsAt(rede, post, fim - HORA), b = viewsAt(rede, post, fim);
+  return a == null || b == null ? null : Math.round(b - a);
 }
 function retencao(rede, m) { return m?.pct_assistido ?? null; }
 
@@ -178,90 +273,122 @@ function linhaVideo(v) {
 }
 
 // ---------- análise ----------
+// "O normal do canal": a mediana dos 10 vídeos publicados logo antes, na mesma rede e na mesma idade.
+// Mediana porque um viral não puxa a régua para cima; só os 10 anteriores porque o canal muda (cresce) com o tempo.
+let PUBDESC = []; // publicados, do mais novo ao mais antigo (refeito a cada render)
+const N_REF = 10;
+function anteriores(l) { return PUBDESC.filter((o) => o.pub < l.pub); }
+function refRede(l, rede, h) {
+  const vs = [];
+  for (const o of anteriores(l)) { const x = o.redes[rede], v = viewsEm(rede, x.p, x.pub, h); if (v != null) { vs.push(v); if (vs.length >= N_REF) break; } }
+  return vs.length >= 3 ? { med: mediana(vs), n: vs.length } : null;
+}
+// views de um vídeo numa rede contra o normal do canal na mesma idade (a idade até onde há números dessa rede)
+function razaoMesmaIdade(l, rede, _pub, h = idadeDados(l, [rede])) {
+  const x = l.redes[rede]; if (!x.p || x.m?.views == null || h < 1) return null;
+  const v = viewsEm(rede, x.p, x.pub, h) ?? x.m.views, ref = refRede(l, rede, h);
+  if (!ref || ref.med < 20) return null;
+  return { razao: v / ref.med, views: v, media: ref.med, n: ref.n, h };
+}
 function analisar(linhas) {
   const pub = linhas.filter((l) => l.views != null && l.pub && l.pub < Date.now());
   const alertas = [], recs = [];
   // alertas: vídeos com menos de 48 h comparados com a média dos outros na mesma idade
   for (const l of pub) {
     const real = (Date.now() - l.pub) / HORA;
-    if (real > 48 || real < 1) continue;
+    if (real > 48 || real < 3) continue; // antes de 3 h o número oscila demais e o alerta erra (o de "abaixo" espera 6 h)
     for (const rede of REDES) {
-      const x = l.redes[rede]; if (!x.p || x.m?.views == null) continue;
-      const h = idadeDados(l, [rede]); if (h < 1) continue; // compara na idade da última leitura dessa rede
-      const vals = pub.filter((o) => o !== l).map((o) => viewsEm(rede, o.redes[rede].p, o.redes[rede].pub, h)).filter((x) => x != null);
-      const outros = media(vals);
-      if (vals.length < 2 || outros < 20) continue;
-      const razao = x.m.views / outros;
-      if (razao >= 2 && x.m.views >= 200) alertas.push({ c: "hot", num: l.v.num, rede, razao, txt: L(`O ${l.v.num} está viralizando no ${NOME[rede]}: ${fmt(razao, 1)}× a média na mesma idade. Responda os comentários já e prepare a parte 2.`, `${l.v.num} is going viral on ${NOME[rede]}: ${fmt(razao, 1)}× the average at the same age. Reply to comments now and plan part 2.`) });
-      else if (razao <= 0.5) alertas.push({ c: "cold", num: l.v.num, rede, razao, txt: L(`O ${l.v.num} está abaixo no ${NOME[rede]}: ${fmt(razao, 1)}× a média na mesma idade. Confira o gancho e o horário.`, `${l.v.num} is under-performing on ${NOME[rede]}: ${fmt(razao, 1)}× the average at the same age. Check the hook and posting time.`) });
+      const fimR = fimSerie(rede, l.redes[rede].p); if (!fimR || Date.now() - fimR > 3 * HORA) continue; // números parados há mais de 3 h: o alerta falaria de um momento velho
+      const c = razaoMesmaIdade(l, rede, pub); if (!c || c.h < 3) continue;
+      const antes = razaoMesmaIdade(l, rede, pub, c.h - 1); if (!antes) continue; // confirma: uma hora antes já estava assim
+      const x = l.redes[rede], razao = c.razao;
+      if (razao >= 2 && antes.razao >= 2 && c.views >= 200) alertas.push({ c: "hot", num: l.v.num, rede, razao, txt: L(`O ${l.v.num} está viralizando no ${NOME[rede]}: ${fmt(razao, 1)}× o normal do canal na mesma idade. Responda os comentários já e prepare a parte 2.`, `${l.v.num} is going viral on ${NOME[rede]}: ${fmt(razao, 1)}× the channel's normal at the same age. Reply to comments now and plan part 2.`) });
+      else if (razao <= 0.5 && antes.razao <= 0.5 && c.h >= 6) alertas.push({ c: "cold", num: l.v.num, rede, razao, txt: L(`O ${l.v.num} está abaixo no ${NOME[rede]}: ${fmt(razao, 1)}× o normal do canal na mesma idade. Confira o gancho e o horário.`, `${l.v.num} is under-performing on ${NOME[rede]}: ${fmt(razao, 1)}× the channel's normal at the same age. Check the hook and posting time.`) });
     }
   }
   if (pub.length < 2) return { alertas, recs };
   const alvo = [...pub].filter((l) => Date.now() - l.pub > 6 * HORA).sort((a, b) => b.pub - a.pub)[0] || pub[pub.length - 1];
-  const outros = pub.filter((l) => l !== alvo);
-  const add = (peso, pt, en, porque_pt, porque_en) => recs.push({ peso, txt: LANG === "pt" ? pt : en, why: LANG === "pt" ? porque_pt : porque_en });
+  // régua de cada dica: o normal do próprio canal (mediana dos 10 vídeos anteriores ao vídeo analisado, com pelo menos 3).
+  // Uma dica só aparece quando o vídeo está claramente abaixo do que o canal costuma fazer, e não abaixo de uma meta fixa.
+  const prev = anteriores(alvo).slice(0, N_REF);
+  const med3 = (xs) => { const b = xs.filter((x) => x != null && !isNaN(x)); return b.length >= 3 ? mediana(b) : null; };
+  const add = (peso, pt, en, porque_pt, porque_en, ev) => recs.push({ peso, txt: LANG === "pt" ? pt : en, why: LANG === "pt" ? porque_pt : porque_en, ev });
+  const NORMAL = L("normal do canal", "channel's normal");
   const R = (l, rede) => l.redes[rede].m || {};
+  const taxa = (l, k, min = 150) => (l.views > min ? (l[k] || 0) / l.views : null);
 
-  // 1. retenção do YouTube abaixo dos anteriores
-  const ytA = R(alvo, "youtube").pct_assistido, ytM = media(outros.map((o) => R(o, "youtube").pct_assistido));
+  // 1. retenção do YouTube abaixo do normal (a retenção chega com 1 a 2 dias: usa o vídeo mais novo que já tem esse número)
+  const alvoYt = PUBDESC.find((l) => R(l, "youtube").pct_assistido != null) || alvo;
+  const ytA = R(alvoYt, "youtube").pct_assistido, ytM = med3(anteriores(alvoYt).slice(0, N_REF).map((o) => R(o, "youtube").pct_assistido));
   if (ytA != null && ytM && ytA < ytM * 0.92)
-    add((ytM - ytA) / ytM * 3, "Prender mais nos 3 primeiros segundos: imagem mais forte no 1º quadro + pergunta aberta logo na 1ª frase.",
+    add((ytM - ytA) / ytM * 4.5, "Prender mais nos 3 primeiros segundos: imagem mais forte no 1º quadro + pergunta aberta logo na 1ª frase.",
       "Hook harder in the first 3 seconds: strongest image on frame 1 + an open question in the first line.",
-      `YouTube ${alvo.v.num}: ${fmt(ytA, 1)}% assistido vs ${fmt(ytM, 1)}% nos anteriores.`, `YouTube ${alvo.v.num}: ${fmt(ytA, 1)}% watched vs ${fmt(ytM, 1)}% before.`);
-  // 2. Instagram: média assistida < 40% → meio arrasta
-  const igA = R(alvo, "instagram").pct_assistido;
-  if (igA != null && igA < 40)
-    add((40 - igA) / 40 * 2.5, "O meio arrasta: cortar 10–15 s do meio e abrir uma nova pergunta a cada 15 s.",
+      `YouTube ${alvoYt.v.num}: ${fmt(ytA, 1)}% assistido; o normal do canal é ${fmt(ytM, 1)}%.`, `YouTube ${alvoYt.v.num}: ${fmt(ytA, 1)}% watched; the channel's normal is ${fmt(ytM, 1)}%.`,
+      { a: ytA, b: ytM, aLab: `${alvoYt.v.num} · YouTube`, bLab: NORMAL, un: "%" });
+  // 2. Instagram: pouco do vídeo assistido, abaixo do normal do canal
+  const igA = R(alvo, "instagram").pct_assistido, igM = med3(prev.map((o) => R(o, "instagram").pct_assistido));
+  if (igA != null && igM && igA < 40 && igA < igM * 0.85)
+    add((igM - igA) / igM * 3, "O meio arrasta: cortar 10–15 s do meio e abrir uma nova pergunta a cada 15 s.",
       "The middle drags: cut 10–15 s and open a new question every 15 s.",
-      `Instagram ${alvo.v.num}: só ${fmt(igA, 0)}% do vídeo assistido em média.`, `Instagram ${alvo.v.num}: only ${fmt(igA, 0)}% watched on average.`);
-  // 3. maior queda na curva de retenção → frase
-  const queda = maiorQueda(alvo.v);
+      `Instagram ${alvo.v.num}: ${fmt(igA, 0)}% do vídeo assistido em média; o normal do canal é ${fmt(igM, 0)}%.`, `Instagram ${alvo.v.num}: ${fmt(igA, 0)}% watched on average; the channel's normal is ${fmt(igM, 0)}%.`,
+      { a: igA, b: igM, aLab: `${alvo.v.num} · Instagram`, bLab: NORMAL, un: "%" });
+  // 3. maior queda na curva de retenção → frase (a dica mais certeira: aponta o trecho exato)
+  const alvoCurva = PUBDESC.find((l) => curva(l.v)) || alvo, queda = maiorQueda(alvoCurva.v);
   if (queda)
-    add(queda.perda * 6, `Reescrever ou cortar a frase dos ${fmt(queda.seg)} s: "${queda.frase.slice(0, 90)}".`,
+    add(queda.perda * 9, `Reescrever ou cortar a frase dos ${fmt(queda.seg)} s: "${queda.frase.slice(0, 90)}".`,
       `Rewrite or cut the line at ${fmt(queda.seg)} s: "${queda.frase.slice(0, 90)}".`,
-      `Ali ${fmt(queda.perda * 100, 0)}% do público sai de uma vez (YouTube).`, `${fmt(queda.perda * 100, 0)}% of viewers leave right there (YouTube).`);
-  // 4. comentários quase zero
-  const cr = alvo.views > 150 ? (alvo.coment || 0) / alvo.views : null;
-  if (cr != null && cr < 0.005)
-    add((0.005 - cr) / 0.005 * 2.2, "Pergunta final mais fácil e polêmica (1 palavra: SIM/NÃO) + comentário fixado em todas as redes.",
-      "Make the final question easier and more divisive (one word: YES/NO) + pin the comment on every network.",
-      `${fmt(alvo.coment || 0)} comentários em ${fmt(alvo.views)} views (${fmt(cr * 100, 2)}%).`, `${fmt(alvo.coment || 0)} comments on ${fmt(alvo.views)} views (${fmt(cr * 100, 2)}%).`);
-  // 5. Instagram sem compartilhamento
-  const ig = R(alvo, "instagram");
-  if (ig.views > 300 && (ig.compartilhamentos || 0) / ig.views < 0.003)
-    add(1.8, "Dar um motivo para mandar: virada que pede \"manda pra quem…\" ou uma regra que a pessoa queira testar com alguém.",
+      `No ${alvoCurva.v.num}, ${fmt(queda.perda * 100, 0)}% do público sai de uma vez ali (YouTube).`, `In ${alvoCurva.v.num}, ${fmt(queda.perda * 100, 0)}% of viewers leave right there (YouTube).`);
+  // 4. comentários bem abaixo do normal
+  const cr = taxa(alvo, "coment"), crM = med3(prev.map((o) => taxa(o, "coment")));
+  if (cr != null && crM && cr < crM * 0.7) {
+    const jaTem = !!alvo.v.pergunta_sim_nao;
+    add((crM - cr) / crM * 2.2,
+      jaTem ? "A pergunta SIM/NÃO não puxou conversa: deixe-a mais polêmica (dois lados com razão) e responda os primeiros comentários na primeira hora." : "Pergunta final mais fácil e polêmica (1 palavra: SIM/NÃO) + comentário fixado em todas as redes.",
+      jaTem ? "The YES/NO question didn't spark replies: make it more divisive (both sides have a point) and answer the first comments within the first hour." : "Make the final question easier and more divisive (one word: YES/NO) + pin the comment on every network.",
+      `${fmt(alvo.coment || 0)} comentários em ${fmt(alvo.views)} views (${fmt(cr * 100, 2)}%); o normal do canal é ${fmt(crM * 100, 2)}%.`, `${fmt(alvo.coment || 0)} comments on ${fmt(alvo.views)} views (${fmt(cr * 100, 2)}%); the channel's normal is ${fmt(crM * 100, 2)}%.`,
+      { a: cr * 100, b: crM * 100, aLab: alvo.v.num, bLab: NORMAL, un: "%" });
+  }
+  // 5. Instagram: compartilhamentos bem abaixo do normal
+  const ig = R(alvo, "instagram"), txIg = (m) => (m.views > 300 ? (m.compartilhamentos || 0) / m.views : null);
+  const shA = txIg(ig), shM = med3(prev.map((o) => txIg(R(o, "instagram"))));
+  if (shA != null && shM && shA < shM * 0.7)
+    add((shM - shA) / shM * 1.8, "Dar um motivo para mandar: virada que pede \"manda pra quem…\" ou uma regra que a pessoa queira testar com alguém.",
       "Give a reason to send it: a twist that begs \"send this to someone who…\" or a rule people want to test with a friend.",
-      `Instagram: ${fmt(ig.compartilhamentos || 0)} compartilhamentos em ${fmt(ig.views)} views.`, `Instagram: ${fmt(ig.compartilhamentos || 0)} shares on ${fmt(ig.views)} views.`);
-  // 6. TikTok muito abaixo das outras redes
-  const tt = R(alvo, "tiktok").views, outrasRedes = REDES.filter((r) => r !== "tiktok"), outrasR = media(outrasRedes.map((r) => R(alvo, r).views)), outrasTxt = outrasRedes.map((r) => NOME[r]).join("/");
-  if (tt != null && outrasR > 200 && tt < outrasR * 0.4)
-    add((1 - tt / outrasR) * 2, "TikTok: texto de gancho grande nos 2 primeiros segundos e troca de imagem até 1,5 s; testar postar 1–2 h antes.",
+      `Instagram: ${fmt(ig.compartilhamentos || 0)} compartilhamentos em ${fmt(ig.views)} views (${fmt(shA * 100, 2)}%); o normal do canal é ${fmt(shM * 100, 2)}%.`, `Instagram: ${fmt(ig.compartilhamentos || 0)} shares on ${fmt(ig.views)} views (${fmt(shA * 100, 2)}%); the channel's normal is ${fmt(shM * 100, 2)}%.`,
+      { a: shA * 100, b: shM * 100, aLab: `${alvo.v.num} · Instagram`, bLab: NORMAL, un: "%" });
+  // 6. TikTok com fatia bem menor que a de costume (só com números automáticos do TikTok)
+  const outrasRedes = REDES.filter((r) => r !== "tiktok"), outrasTxt = outrasRedes.map((r) => NOME[r]).join("/");
+  const fatia = (l) => { const t = R(l, "tiktok").views, o = media(outrasRedes.map((r) => R(l, r).views)); return t != null && o > 200 ? t / o : null; };
+  const ttOk = !redeParada("tiktok") && serieDe("tiktok", alvo.redes.tiktok.p)?.manual === false;
+  const fA = ttOk ? fatia(alvo) : null, fM = med3(prev.map(fatia));
+  if (fA != null && fM && fA < fM * 0.6) {
+    const tt = R(alvo, "tiktok").views, esperado = media(outrasRedes.map((r) => R(alvo, r).views)) * fM;
+    add((1 - fA / fM) * 2, "TikTok: texto de gancho grande nos 2 primeiros segundos e troca de imagem até 1,5 s; testar postar 1–2 h antes.",
       "TikTok: big hook text in the first 2 seconds and a cut within 1.5 s; try posting 1–2 h earlier.",
-      `TikTok ${fmt(tt)} views vs ${fmt(outrasR)} de média no ${outrasTxt}.`, `TikTok ${fmt(tt)} views vs ${fmt(outrasR)} average on ${outrasTxt}.`);
-  // 7. formato
-  const fab = media(pub.filter((l) => l.v.formato === "fabula").map((l) => l.v24 ?? l.views));
-  const cas = media(pub.filter((l) => l.v.formato === "caso_real").map((l) => l.v24 ?? l.views));
-  if (fab && cas && fab > cas * 2)
-    add(1, "Manter as fábulas \"Nesse mundo…\"; caso real no máximo 1 por semana.", "Keep the \"In this world…\" fables; true crime at most once a week.",
-      `Fábulas: ${fmt(fab)} views em média vs ${fmt(cas)} dos casos reais.`, `Fables: ${fmt(fab)} views on average vs ${fmt(cas)} for true crime.`);
-  // 8. está indo muito bem
-  const vm = media(outros.map((o) => o.v24));
+      `TikTok ${fmt(tt)} views; pelo ${outrasTxt} desse vídeo, o normal do canal seria uns ${fmt(esperado)}.`, `TikTok ${fmt(tt)} views; given ${outrasTxt} for this video, the channel's normal would be about ${fmt(esperado)}.`,
+      { a: tt, b: esperado, aLab: `${alvo.v.num} · TikTok`, bLab: NORMAL, un: " views" });
+  }
+  // 8. está indo muito bem (24 h contra o normal das 24 h)
+  const vm = med3(prev.map((o) => o.v24));
   if (alvo.v24 && vm && alvo.v24 > vm * 2)
     add(3, `Repetir a fórmula do ${alvo.v.num} amanhã (mesmo tipo de regra e de virada) e anunciar uma parte 2.`,
       `Repeat video ${alvo.v.num}'s formula tomorrow (same kind of rule and twist) and announce a part 2.`,
-      `${alvo.v.num}: ${fmt(alvo.v24)} views em 24 h vs ${fmt(vm)} de média.`, `${alvo.v.num}: ${fmt(alvo.v24)} views in 24 h vs ${fmt(vm)} average.`);
-  // 9. variáveis: o que o melhor grupo tem em comum (pista para testar)
+      `${alvo.v.num}: ${fmt(alvo.v24)} views em 24 h; o normal do canal é ${fmt(vm)}.`, `${alvo.v.num}: ${fmt(alvo.v24)} views in 24 h; the channel's normal is ${fmt(vm)}.`,
+      { a: alvo.v24, b: vm, aLab: alvo.v.num, bLab: NORMAL, un: " views" });
+  // 9. características: só as pistas firmes (5+ vídeos de cada lado, repete nas duas metades do histórico, não é só a fase do canal)
   const { com } = prepararComparacao(linhas);
   let nVar = 0;
   for (const v of porVariavel(com)) {
-    if (!v.razao || v.razao < 1.5 || v.igual || v.V.pt === "Formato" || nVar >= 3) continue; // formato já tem a regra 7
-    nVar++;
+    if (!v.firme || !v.razao || v.razao < 1.3 || v.igual || nVar >= 2) continue;
     const g = v.gs[0];
-    add(Math.min(2.5, v.razao / 2) * (v.poucos ? 0.6 : 1),
-      `Testar de novo ${v.V.pt.toLowerCase()}: ${g.nome} (como no ${g.nums.join(", ")}).`,
-      `Try again ${v.V.en.toLowerCase()}: ${g.nome} (as in ${g.nums.join(", ")}).`,
-      `Esse grupo teve ${vezes(v.razao)} as views dos outros na mesma idade${v.poucos ? ", mas ainda com poucos vídeos" : ""}.`,
-      `That group had ${vezes(v.razao)} the views of the others at the same age${v.poucos ? ", but still with few videos" : ""}.`);
+    if (PUBDESC.slice(0, 3).length === 3 && PUBDESC.slice(0, 3).every((l) => v.V.g(l) === g.nome)) continue; // os 3 últimos já fazem isso
+    nVar++;
+    add(Math.min(2.5, v.razao / 2),
+      `Testar de novo ${v.V.pt.toLowerCase()}: ${g.nome} (como no ${g.nums.slice(-5).join(", ")}).`,
+      `Try again ${v.V.en.toLowerCase()}: ${g.nome} (as in ${g.nums.slice(-5).join(", ")}).`,
+      `Vídeos com ${g.nome} ficam ${vezes(v.razao)} acima dos outros, já descontando o crescimento do canal (${g.n} vídeos).`,
+      `Videos with ${g.nome} do ${vezes(v.razao)} better than the others, already adjusted for channel growth (${g.n} videos).`,
+      { a: g.nota, b: v.resto, aLab: g.nome, bLab: L("os outros vídeos", "the other videos"), un: "×" });
   }
   recs.sort((a, b) => b.peso - a.peso);
   return { alertas, recs: recs.slice(0, 3), alvo };
@@ -316,15 +443,22 @@ const VARS = [
 function idadeDados(l, redes = REDES) {
   let fim = Infinity, achou = false;
   for (const r of redes) {
-    const p = l.redes[r].p, s = p && D.serie[r + "|" + p.post_id]; if (!s?.length) continue;
-    achou = true; fim = Math.min(fim, ms(s[s.length - 1].lido_em));
+    const f = fimSerie(r, l.redes[r].p); if (f == null) continue;
+    achou = true; fim = Math.min(fim, f);
   }
   return l.pub && achou ? Math.max(0, (Math.min(Date.now(), fim) - l.pub) / HORA) : 0;
 }
+// Todas as comparações entre vídeos usam a mesma idade fixa (24 h depois de publicar): assim o ranking não muda de
+// ordem ao longo do dia. Vídeos com menos de 24 h ficam de fora até chegar lá.
+const IDADE_COMP = 24;
+let CACHE_COMP = null, CACHE_VAR = null; // a mesma conta é pedida por várias partes da tela no mesmo render
 function prepararComparacao(linhas) {
-  const com = linhas.filter((l) => l.pub && l.views != null && l.pub < Date.now());
-  const idades = com.map((l) => idadeDados(l));
-  const ic = Math.round(Math.min(24, Math.max(3, Math.min(...idades, 24))));
+  if (CACHE_COMP?.linhas === linhas) return CACHE_COMP.r;
+  const r = prepararComparacao0(linhas); CACHE_COMP = { linhas, r }; return r;
+}
+function prepararComparacao0(linhas) {
+  const ic = IDADE_COMP;
+  const com = linhas.filter((l) => l.pub && l.views != null && Date.now() - l.pub >= ic * HORA);
   for (const l of com) l.porRede = Object.fromEntries(REDES.map((r) => [r, viewsEm(r, l.redes[r].p, l.redes[r].pub, ic)]));
   // só as redes que TODOS os vídeos têm (senão quem tem números de 3 redes "ganha" de quem tem de 1)
   let comuns = REDES.filter((r) => com.length && com.every((l) => l.porRede[r] != null));
@@ -337,22 +471,74 @@ function prepararComparacao(linhas) {
     l.ytRet = l.redes.youtube.m?.pct_assistido ?? null;
     l.igRet = l.redes.instagram.m?.pct_assistido ?? null;
   }
+  // nota de cada vídeo: as views dele em 24 h ÷ o normal do canal naquele momento (mediana dos 10 vídeos anteriores),
+  // rede por rede, e a média das redes. Desconta o crescimento: um vídeo de hoje e um de dois meses atrás ficam na mesma régua.
+  const ord = [...com].sort((a, b) => a.pub - b.pub);
+  ord.forEach((l, i) => {
+    const rs = [];
+    for (const r of REDES) {
+      const v = l.porRede[r]; if (v == null) continue;
+      const ant = []; for (let j = i - 1; j >= 0 && ant.length < N_REF; j--) { const x = ord[j].porRede[r]; if (x != null) ant.push(x); }
+      if (ant.length >= 3) { const m = mediana(ant); if (m > 0) rs.push(v / m); }
+    }
+    l.nota = rs.length ? media(rs) : null;
+  });
   return { com: com.filter((l) => l.vComum != null), ic, comuns };
 }
 
+// Agrupa os vídeos por característica e compara a nota (já sem o efeito do crescimento) do melhor grupo com a dos outros.
+// Uma pista só é "firme" com 5+ vídeos de cada lado, se a diferença aparece nas duas metades do histórico e se a
+// característica não entrou (ou saiu) numa época só, porque aí ela se confunde com a fase do canal.
 function porVariavel(com) {
-  const out = [];
-  for (const V of VARS) {
+  // guardado entre renders enquanto as notas e as características dos vídeos não mudam (o teste de embaralhamento custa)
+  const chave = LANG + "|" + com.map((l) => l.v.num + ":" + (l.nota == null ? "" : l.nota.toFixed(3)) + ":" + VARS.map((V) => V.g(l) ?? "").join(",")).join(";");
+  if (CACHE_VAR?.chave === chave) { for (const v of CACHE_VAR.r) for (const g of v.gs) g.ls = g.ls.map((x) => com.find((l) => l.v.num === x.v.num) || x); return CACHE_VAR.r; }
+  const r = porVariavel0(com); CACHE_VAR = { chave, r }; return r;
+}
+function porVariavel0(com) {
+  const base = com.filter((l) => l.nota != null);
+  const meio = base.length ? mediana(base.map((l) => l.pub)) : 0;
+  const avaliar = (V, notaDe) => {
     const grupos = {};
-    for (const l of com) { const g = V.g(l); if (g != null && g !== "") (grupos[g] ||= []).push(l); }
-    const gs = Object.entries(grupos).map(([nome, ls]) => ({ nome, n: ls.length, nums: ls.map((l) => l.v.num), views: media(ls.map((l) => l.vComum)), ret: media(ls.map((l) => media([l.ytRet, l.igRet]))), coment: media(ls.map((l) => l.taxas.coment)) }))
-      .sort((a, b) => b.views - a.views);
-    if (gs.length < 2) continue;
-    const resto = media(gs.slice(1).map((g) => g.views));
-    const razao = resto ? gs[0].views / resto : gs[0].views > 0 ? 99 : null; // melhor grupo vs a média dos outros (média 0 nos outros = diferença máxima, vira 10×+)
-    out.push({ nome: LANG === "pt" ? V.pt : V.en, V, gs, razao, poucos: gs.some((g) => g.n < 2), particao: gs.map((g) => g.nums.join(",")).sort().join("|") });
+    for (const l of base) { const g = V.g(l); if (g != null && g !== "") (grupos[g] ||= []).push(l); }
+    const gs = Object.entries(grupos).map(([nome, ls]) => ({ nome, n: ls.length, ls, nums: ls.sort((a, b) => a.pub - b.pub).map((l) => l.v.num), nota: mediana(ls.map(notaDe)), views: mediana(ls.map((l) => l.vComum)), ret: media(ls.map((l) => media([l.ytRet, l.igRet]))), coment: media(ls.map((l) => l.taxas.coment)) }))
+      .sort((a, b) => (b.n >= 3) - (a.n >= 3) || b.nota - a.nota); // um grupo de 1 ou 2 vídeos não vira "o melhor"
+    if (gs.length < 2 || gs[0].n < 3) return null;
+    const top = gs[0], resto = gs.slice(1).flatMap((g) => g.ls), mr = mediana(resto.map(notaDe));
+    const razao = mr ? top.nota / mr : top.nota > 0 ? 99 : null;
+    const poucos = top.n < 5 || resto.length < 5;
+    const metade = (f) => { const a = top.ls.filter(f), b = resto.filter(f); return a.length && b.length ? mediana(a.map(notaDe)) / (mediana(b.map(notaDe)) || 1e-9) : null; };
+    const r1 = metade((l) => l.pub < meio), r2 = metade((l) => l.pub >= meio);
+    const repete = r1 != null && r2 != null && r1 > 1.1 && r2 > 1.1;
+    const seq = [...top.ls, ...resto].sort((a, b) => a.pub - b.pub).map((l) => top.ls.includes(l));
+    let trocas = 0; for (let i = 1; i < seq.length; i++) if (seq[i] !== seq[i - 1]) trocas++;
+    const fase = seq.length >= 6 && trocas <= 2;
+    // teste de embaralhamento: com vários grupos, algum sempre sai melhor por sorte. Embaralha as notas entre os vídeos
+    // 300 vezes (sempre do mesmo jeito, para não piscar) e só aceita a pista se o acaso chega nessa diferença em menos de
+    // 1% das vezes. É exigente de propósito: são umas 10 características testadas de uma vez, e cada uma é uma chance de sorte.
+    let acaso = 1;
+    if (!poucos && razao) {
+      const ls = gs.flatMap((g) => g.ls.map((l) => [g.nome, notaDe(l)])), labs = ls.map((x) => x[0]), vals = ls.map((x) => x[1]);
+      const est = (vs) => { const por = {}; labs.forEach((g, i) => (por[g] ||= []).push(vs[i]));
+        let best = -1, bestG = null; for (const g in por) { if (por[g].length < 2) continue; const m = mediana(por[g]); if (m > best) { best = m; bestG = g; } }
+        const r = mediana(vs.filter((_, i) => labs[i] !== bestG)); return r ? best / r : 0; };
+      let semente = 7, maior = 0; const rnd = () => ((semente = (semente * 16807) % 2147483647) / 2147483647);
+      const obs = est(vals), N = 300, vs = [...vals];
+      for (let k = 0; k < N; k++) { for (let i = vs.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [vs[i], vs[j]] = [vs[j], vs[i]]; } if (est(vs) >= obs) maior++; }
+      acaso = (maior + 1) / (N + 1);
+    }
+    return { nome: LANG === "pt" ? V.pt : V.en, V, gs, razao, resto: mr, poucos, repete, fase, acaso, firme: !poucos && repete && !fase && acaso < 0.01, particao: gs.map((g) => g.nums.join(",")).sort().join("|") };
+  };
+  const ordenar = (xs) => xs.sort((a, b) => (b.firme - a.firme) || (b.razao || 0) - (a.razao || 0));
+  let out = ordenar(VARS.map((V) => avaliar(V, (l) => l.nota)).filter(Boolean));
+  // a característica mais forte "contamina" as outras: se os vídeos com flash-forward também tendem a ser de um tipo de
+  // história, esse tipo parece bom sem ser. Então as outras são avaliadas de novo já descontando o efeito da mais forte.
+  const F = out[0]?.firme && out[0].razao >= 1.3 ? out[0] : null;
+  if (F) {
+    const fator = new Map();
+    for (const g of F.gs) for (const l of g.ls) fator.set(l, g.nota || 1);
+    out = [F, ...ordenar(VARS.filter((V) => V !== F.V).map((V) => avaliar(V, (l) => l.nota / (fator.get(l) || 1))).filter(Boolean).map((v) => ({ ...v, ajustado: F.nome })))];
   }
-  out.sort((a, b) => (b.razao || 0) - (a.razao || 0));
   // variáveis que separam os vídeos exatamente igual: não dá para saber qual delas fez a diferença
   const visto = {};
   for (const v of out) { if (visto[v.particao]) v.igual = visto[v.particao]; else visto[v.particao] = v.nome; }
@@ -367,18 +553,23 @@ function secaoFunciona(linhas) {
   const nomeVar = (V) => (LANG === "pt" ? V.pt : V.en);
 
   // 1. o melhor vídeo até agora e o que ele tem de diferente dos últimos
-  const melhor = com.reduce((a, b) => (b.vComum > a.vComum ? b : a));
-  const ultimos = [...com].sort((a, b) => b.pub - a.pub).filter((l) => l !== melhor).slice(0, 2);
-  const mu = media(ultimos.map((l) => l.vComum));
-  const pct = mu != null ? Math.round((1 - mu / melhor.vComum) * 100) : null;
+  // o melhor é o que mais superou o normal do canal da época dele (a nota), e não o de mais views: senão um viral antigo
+  // ganha para sempre e o crescimento do canal decide sozinho
+  const comNota = com.filter((l) => l.nota != null), pelaNota = comNota.length >= 2;
+  const melhor = (pelaNota ? comNota : com).reduce((a, b) => ((pelaNota ? b.nota > a.nota : b.vComum > a.vComum) ? b : a));
+  const ultimos = [...(pelaNota ? comNota : com)].sort((a, b) => b.pub - a.pub).filter((l) => l !== melhor).slice(0, 2);
   const numsU = ultimos.map((l) => l.v.num).join(L(" e ", " and "));
-  const difs = VARS.map((V) => { const a = V.g(melhor), bs = [...new Set(ultimos.map((l) => V.g(l)))].filter((x) => x != null); return a != null && bs.length && !bs.includes(a) ? [nomeVar(V), a, bs.join(", ")] : null; }).filter(Boolean);
+  // só o que é pista firme entra na tabela: diferença de um vídeo só, sem pista firme por trás, é coincidência
+  const firmes = new Set(vars.filter((v) => v.firme).map((v) => v.V));
+  const difs = VARS.filter((V) => firmes.has(V)).map((V) => { const a = V.g(melhor), bs = [...new Set(ultimos.map((l) => V.g(l)))].filter((x) => x != null); return a != null && bs.length && !bs.includes(a) ? [nomeVar(V), a, bs.join(", ")] : null; }).filter(Boolean);
+  const notasU = ultimos.map((l) => `${esc(l.v.num)} ${fmt(l.nota, 1)}×`).join(L(" e ", " and "));
   const cardMelhor = `<section class="card melhorCard tom tomVideo">
-    <div class="melhorCab"><div><h2>${tomIc("check")}${L("Melhor vídeo na mesma idade", "Best video at the same age")}</h2>
+    <div class="melhorCab"><div><h2>${tomIc("check")}${pelaNota ? L("Vídeo que mais superou o normal", "Video that most beat the normal") : L("Melhor vídeo na mesma idade", "Best video at the same age")}</h2>
       <p class="melhorNome"><span class="ultNum">${esc(melhor.v.num)}</span> ${esc(nomeV(melhor.v))}</p>
-      <p class="muted">${L(`${fmt(melhor.vComum)} views nas primeiras ${horas} h`, `${fmt(melhor.vComum)} views in the first ${horas} h`)} <span class="small">(${redesTxt})</span></p>
-      ${ultimos.length && pct > 0 ? `<p class="melhorComp">${L(`Os últimos (${numsU}) ficaram <b>${pct}% abaixo</b> dele na mesma idade.`, `The latest (${numsU}) came in <b>${pct}% below</b> it at the same age.`)}</p>` : ""}</div>
+      <p class="muted">${pelaNota ? L(`<b>${fmt(melhor.nota, 1)}×</b> o normal do canal da época, com ${fmt(melhor.vComum)} views nas primeiras ${horas} h`, `<b>${fmt(melhor.nota, 1)}×</b> the channel's normal at the time, with ${fmt(melhor.vComum)} views in the first ${horas} h`) : L(`${fmt(melhor.vComum)} views nas primeiras ${horas} h`, `${fmt(melhor.vComum)} views in the first ${horas} h`)} <span class="small">(${redesTxt})</span></p>
+      ${pelaNota && ultimos.length ? `<p class="melhorComp">${L(`Os últimos ficaram em ${notasU} o normal.`, `The latest came in at ${notasU} normal.`)}</p>` : ""}</div>
       </div>
+    ${pelaNota && !difs.length ? `<p class="muted small">${L(`Nenhuma característica do ${melhor.v.num} é pista firme ainda: pode ter sido o tema, o dia ou sorte.`, `None of ${melhor.v.num}'s features is a solid hint yet: it may have been the topic, the day or luck.`)}</p>` : ""}
     ${difs.length ? `<h3 class="mt">${L(`O que o ${melhor.v.num} tem de diferente dos últimos`, `What ${melhor.v.num} does differently from the latest`)}</h3>
       <div class="scroll"><table class="difTab"><thead><tr><th>${L("Característica", "Feature")}</th><th>${esc(melhor.v.num)}</th><th>${esc(numsU)}</th></tr></thead>
       <tbody>${difs.map(([n, a, b]) => `<tr><td>${esc(n)}</td><td class="forte">${esc(a)}</td><td class="muted">${esc(b)}</td></tr>`).join("")}</tbody></table></div>` : ""}
@@ -388,37 +579,42 @@ function secaoFunciona(linhas) {
   const grupos = [];
   for (const v of vars) {
     const g = grupos.find((x) => x.particao === v.particao);
-    if (g) g.vars.push(v); else grupos.push({ particao: v.particao, vars: [v], gs: v.gs, razao: v.razao });
+    if (g) g.vars.push(v); else grupos.push({ particao: v.particao, vars: [v], gs: v.gs, razao: v.razao, v });
   }
-  grupos.sort((a, b) => (b.razao || 0) - (a.razao || 0));
-  const maxV = Math.max(...grupos.flatMap((g) => g.gs.map((x) => x.views)), 1);
-  const forca = (g) => { const ns = g.gs.map((x) => x.n); const tot = ns.reduce((a, b) => a + b, 0);
-    return Math.min(...ns) >= 3 ? L(`${tot} vídeos, pista razoável`, `${tot} videos, reasonable hint`) : L(`só ${tot} vídeos: trate como pista para testar`, `only ${tot} videos: treat as a hint to test`); };
+  grupos.sort((a, b) => (b.v.firme - a.v.firme) || (b.razao || 0) - (a.razao || 0));
+  let maxV = 1; for (const g of grupos) for (const x of g.gs) if (x.nota > maxV) maxV = x.nota;
+  const forca = (g) => { const v = g.v, tot = g.gs.reduce((a, x) => a + x.n, 0);
+    if (v.poucos) return L(`${tot} vídeos, com menos de 5 num dos lados: ainda é só uma pista para testar`, `${tot} videos, fewer than 5 on one side: still just a hint to test`);
+    if (v.fase) return L(`${tot} vídeos, mas essa característica entrou ou saiu numa época só: a diferença pode ser a fase do canal, e não ela`, `${tot} videos, but this feature started or stopped at one point in time: the difference may be the channel's phase, not the feature`);
+    if (!v.repete) return L(`${tot} vídeos, mas a diferença não aparece nas duas metades do histórico: pista fraca`, `${tot} videos, but the difference doesn't show in both halves of the history: weak hint`);
+    if (!v.firme) return L(`${tot} vídeos, mas uma diferença desse tamanho ainda pode ser sorte: pista fraca`, `${tot} videos, but a difference this size could still be luck: weak hint`);
+    return L(`${tot} vídeos, e a diferença aparece nas duas metades do histórico: pista firme`, `${tot} videos, and the difference shows in both halves of the history: solid hint`); };
   const cartao = (g, i) => {
-    const v = g.vars[0], top = g.gs[0], resto = g.gs.slice(1);
+    const top = g.gs[0], resto = g.gs.slice(1);
     const titulo = g.vars.map((x) => nomeVar(x.V)).join(", ");
     // frase principal em português simples
     let frase;
     if (!g.razao || g.razao < 1.15) frase = L("Sem diferença clara entre os grupos.", "No clear difference between the groups.");
-    else if (resto.length === 1) frase = L(`<b>${esc(top.nome)}</b> teve <b>${vezes(g.razao)}</b> as views de <b>${esc(resto[0].nome)}</b> na mesma idade.`, `<b>${esc(top.nome)}</b> got <b>${vezes(g.razao)}</b> the views of <b>${esc(resto[0].nome)}</b> at the same age.`);
-    else frase = L(`<b>${esc(top.nome)}</b> foi o melhor: <b>${vezes(g.razao)}</b> a média dos outros grupos na mesma idade.`, `<b>${esc(top.nome)}</b> did best: <b>${vezes(g.razao)}</b> the other groups' average at the same age.`);
+    else if (resto.length === 1) frase = L(`<b>${esc(top.nome)}</b> rendeu <b>${vezes(g.razao)}</b> o que rendeu <b>${esc(resto[0].nome)}</b>, já descontando o crescimento do canal.`, `<b>${esc(top.nome)}</b> did <b>${vezes(g.razao)}</b> as well as <b>${esc(resto[0].nome)}</b>, already adjusted for channel growth.`);
+    else frase = L(`<b>${esc(top.nome)}</b> foi o melhor: <b>${vezes(g.razao)}</b> o resultado dos outros grupos, já descontando o crescimento do canal.`, `<b>${esc(top.nome)}</b> did best: <b>${vezes(g.razao)}</b> the other groups' result, already adjusted for channel growth.`);
+    if (g.v.ajustado && g.razao >= 1.15) frase += ` <span class="muted">${L(`(Também já descontando o efeito de ${esc(g.v.ajustado.toLowerCase())}.)`, `(Also adjusted for ${esc(g.v.ajustado.toLowerCase())}.)`)}</span>`;
     const barras = g.gs.map((x, k) => `<div class="pBar${k === 0 && g.razao >= 1.15 ? " top" : ""}">
-        <span class="pRot">${esc(x.nome)} <span class="muted">${x.nums.join(", ")}</span></span>
-        <span class="pTrilho"><i style="width:${Math.max(2, (x.views / maxV) * 100).toFixed(1)}%"></i></span>
-        <span class="pVal"><b class="num">${fmt(x.views)}</b> <span class="muted">${L("views", "views")}</span>${x.ret != null ? `<span class="muted"> · ${fmt(x.ret, 0)}% ${L("assistido", "watched")}</span>` : ""}</span></div>`).join("");
+        <span class="pRot">${esc(x.nome)} <span class="muted">${x.n > 6 ? L(`${x.n} vídeos`, `${x.n} videos`) : x.nums.join(", ")}</span></span>
+        <span class="pTrilho"><i style="width:${Math.max(2, (x.nota / maxV) * 100).toFixed(1)}%"></i></span>
+        <span class="pVal"><b class="num">${fmt(x.nota, 1)}×</b> <span class="muted">${L("o normal", "normal")} · ${fmt(x.views)} views ${L("em 24 h", "in 24 h")}</span></span></div>`).join("");
     const juntas = g.vars.length > 1 ? `<p class="pNota">${ic("corrente")} ${L(`Essas ${g.vars.length} características separam os vídeos exatamente do mesmo jeito. Não dá para saber qual delas fez a diferença: para descobrir, mude só uma por vez.`, `These ${g.vars.length} features split the videos exactly the same way, so we can't tell which one made the difference. Change one at a time to find out.`)}</p>` : "";
-    return `<article class="pista${i < 2 && g.razao >= 1.5 ? " forte" : ""}"><h3>${esc(titulo)}</h3><p class="pFrase">${frase}</p>${barras}${juntas}<p class="pForca">${forca(g)}</p></article>`;
+    return `<article class="pista${i < 2 && g.razao >= 1.5 && g.v.firme ? " forte" : ""}"><h3>${esc(titulo)}</h3><p class="pFrase">${frase}</p>${barras}${juntas}<p class="pForca">${forca(g)}</p></article>`;
   };
   const N = grupos.length <= 6 ? grupos.length : 4, principais = grupos.slice(0, N), outras = grupos.slice(N);
   const comoLer = `<details class="comoLer"><summary>${ic("guia")} ${L("Como ler esta comparação", "How to read this comparison")}</summary>
     <p>${LANG === "pt" ? `Cada vídeo é comparado <b>na mesma idade</b>: ${horas} h depois de publicar. Assim o vídeo novo não perde só por ser novo. Quando não há número daquela hora exata, a conta estima pela curva típica de Shorts.` : `Every video is compared <b>at the same age</b>: ${horas} h after publishing, so a new video isn't penalised for being new. When a reading at that exact hour is missing, it's estimated from the typical Shorts curve.`}</p>
-    <p>${LANG === "pt" ? `Cada cartão separa os vídeos por uma característica (por exemplo, com ou sem flash-forward) e mostra a média de views de cada grupo, somando ${redesTxt}, que são as redes que todos os vídeos têm. O "% assistido" é a retenção média no YouTube e no Instagram.` : `Each card splits the videos by one feature (e.g. with or without flash-forward) and shows each group's average views, summing ${redesTxt}, the networks every video has. "% watched" is the average YouTube and Instagram retention.`}</p>
-    <p>${L("Com poucos vídeos por grupo, trate o resultado como pista para testar, não como regra. Tipo de história, nota do gancho e as marcações (flash-forward, texto na tela, pergunta SIM/NÃO) são preenchidos em Variáveis de produção, logo abaixo.", "With few videos per group, treat results as hints to test, not rules. Story type, hook score and the checkboxes (flash-forward, on-screen text, YES/NO question) are filled in under Production variables, below.")}</p></details>`;
+    <p>${LANG === "pt" ? `Cada vídeo ganha uma nota: as views dele em ${horas} h divididas pelo normal do canal naquele momento (a mediana dos 10 vídeos anteriores). Nota 1× é o normal; 2× é o dobro. Isso desconta o crescimento do canal, senão tudo que é novo pareceria melhor. Cada cartão separa os vídeos por uma característica e mostra a nota típica (mediana) de cada grupo.` : `Each video gets a score: its views at ${horas} h divided by the channel's normal at that time (the median of the 10 previous videos). 1× is normal; 2× is double. This removes the channel's growth, otherwise anything new would look better. Each card splits the videos by one feature and shows each group's typical (median) score.`}</p>
+    <p>${L("Uma pista é firme quando cada lado tem pelo menos 5 vídeos, a diferença aparece tanto na primeira quanto na segunda metade do histórico, a característica não entrou numa época só e a diferença é maior do que o acaso costuma produzir. As dicas da Produção usam só pistas firmes. Tipo de história, nota do gancho e as marcações (flash-forward, texto na tela, pergunta SIM/NÃO) são preenchidos em Variáveis de produção, logo abaixo.", "A hint is solid when each side has at least 5 videos, the difference shows in both the first and second half of the history, the feature didn't start at one point in time and the difference is bigger than chance usually produces. Production's tips only use solid hints. Story type, hook score and the checkboxes (flash-forward, on-screen text, YES/NO question) are filled in under Production variables, below.")}</p></details>`;
   return `<div class="funciona">
-    <div class="g-2">${cardMelhor}
-      <section class="card tom tomAnalise"><h2>${tomIc("analise")}${L("O que funciona", "What works")}</h2>
-        <p class="muted">${L(`Os vídeos agrupados por característica, do que mais fez diferença para o que menos fez. Comparação feita ${horas} h depois de publicar.`, `Videos grouped by feature, from what made the most difference to the least. Compared ${horas} h after publishing.`)}</p>${comoLer}</section></div>
-    <div class="pistas">${principais.map(cartao).join("")}</div>
+    <section class="card tom tomAnalise funcCab"><h2>${tomIc("analise")}${L("O que funciona", "What works")}</h2>
+      <p class="muted">${L(`Os vídeos agrupados por característica, do que mais fez diferença para o que menos fez. Comparação feita ${horas} h depois de publicar.`, `Videos grouped by feature, from what made the most difference to the least. Compared ${horas} h after publishing.`)}</p>${comoLer}</section>
+    ${cardMelhor}
+    ${principais.length ? `<div class="pistas">${principais.map(cartao).join("")}</div>` : `<p class="muted">${L("As comparações por característica aparecem quando houver vídeos suficientes: cada vídeo precisa de 3 vídeos anteriores com números em 24 h, e cada grupo de pelo menos 3 vídeos.", "Feature comparisons show up once there are enough videos: each video needs 3 earlier videos with 24 h numbers, and each group at least 3 videos.")}</p>`}
     ${outras.length ? `<details class="maisPistas"><summary>${L(`Ver mais ${outras.length} comparações`, `See ${outras.length} more comparisons`)}</summary><div class="pistas">${outras.map((g, i) => cartao(g, i + N)).join("")}</div></details>` : ""}
   </div>`;
 }
@@ -466,13 +662,13 @@ function grafCrescimento(linhas, rede, alvo) {
   if (!series.length) return `<p class="muted">${t("nodata")}</p>`;
   if (alvo && !series.some((s) => s.l === alvo)) return `<p class="muted">${Tx("Ainda não há números deste vídeo nessa rede.", "No numbers for this video on this network yet.")}</p>`;
   const novo = (alvo && series.find((s) => s.l === alvo)) || series.reduce((a, b) => (b.l.pub > a.l.pub ? b : a));
-  const outros = series.filter((s) => s !== novo && (s.l.pub || 0) < (novo.l.pub || 0)); // só os anteriores, como a legenda diz
-  // média dos anteriores só enquanto todos eles já tinham essa idade (senão a linha "cai" à toa)
+  const outros = series.filter((s) => s !== novo && (s.l.pub || 0) < (novo.l.pub || 0)).sort((a, b) => b.l.pub - a.l.pub).slice(0, N_REF); // os 10 anteriores mais recentes, como a legenda diz
+  // o normal (mediana dos anteriores) só enquanto todos eles já tinham essa idade (senão a linha "cai" à toa)
   const mediaPts = [];
-  if (outros.length >= 2) for (const h of [0, 1, 2, 3, 4, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48]) {
+  if (outros.length >= 3) for (const h of [0, 1, 2, 3, 4, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48]) {
     const vs = outros.map((s) => viewsEm(rede, s.l.redes[rede].p, s.l.redes[rede].pub, h)).filter((x) => x != null);
     if (vs.length < outros.length) break;
-    mediaPts.push([h, media(vs)]);
+    mediaPts.push([h, mediana(vs)]);
   }
   // faixa normal: a metade do meio dos vídeos anteriores em cada idade (25% a 75%), só com 3 ou mais vídeos
   const faixa = [];
@@ -507,7 +703,7 @@ function grafCrescimento(linhas, rede, alvo) {
     const a = faixa[Math.max(0, ult - 1)], b = faixa[ult], k = b[0] === a[0] ? 0 : (u[0] - a[0]) / (b[0] - a[0]);
     const lo = a[1] + (b[1] - a[1]) * k, hi = a[2] + (b[2] - a[2]) * k, hs = Math.max(1, Math.round(u[0]));
     const onde = u[1] > hi ? `<b class="up">${Tx("acima do normal", "above typical")}</b>` : u[1] < lo ? `<b class="down">${Tx("abaixo do normal", "below typical")}</b>` : `<b>${Tx("dentro do normal", "within the typical range")}</b>`;
-    frase = `<p class="faixaTxt">${Tx(`Com ${hs} h, o ${esc(novo.l.v.num)} está ${onde} no ${NOME[rede]}: ${fmt(u[1])} views, e os vídeos anteriores costumam ter entre ${fmt(lo)} e ${fmt(hi)} nessa idade.`, `At ${hs} h, ${esc(novo.l.v.num)} is ${onde} on ${NOME[rede]}: ${fmt(u[1])} views, while earlier videos usually have ${fmt(lo)} to ${fmt(hi)} at that age.`)}</p>`;
+    frase = `<p class="faixaTxt">${Tx(`Com ${hs} h, o ${esc(novo.l.v.num)} está ${onde} no ${NOME[rede]}: ${fmt(u[1])} views, e os ${outros.length} vídeos anteriores costumam ter entre ${fmt(lo)} e ${fmt(hi)} nessa idade.`, `At ${hs} h, ${esc(novo.l.v.num)} is ${onde} on ${NOME[rede]}: ${fmt(u[1])} views, while the ${outros.length} previous videos usually have ${fmt(lo)} to ${fmt(hi)} at that age.`)}</p>`;
   }
   return `${frase}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("growth")}">${g}</svg><div class="legend">${leg.join("")}</div><div class="muted" style="font-size:12px;margin-top:4px">${t("views")} × ${t("hours_after")}</div>`;
 }
@@ -586,8 +782,8 @@ const DICA = {
   hoje: ["O dia em poucos segundos: o que está acontecendo, o que precisa de você e como as redes estão.", "The day at a glance: what's happening, what needs you and how the networks are doing."],
   producao: ["O próximo vídeo para aprovar, a semana, a fila de vídeos e as ideias. Mude o status aqui; as tarefas do Claude leem esta lista.", "The next video to approve, the week, the video queue and ideas. Change the status here; Claude's tasks read this list."],
   videos: ["Os números de cada vídeo. O robô atualiza sozinho a cada 15 minutos as redes já conectadas; o que faltar pode ser anotado à mão.", "Each video's numbers. The collector updates connected networks every 15 minutes; anything missing can be entered by hand."],
-  analise: ["O que deu certo e o que deu errado, comparando os vídeos na mesma idade, e o caminho até a monetização.", "What worked and what didn't, comparing videos at the same age, and the road to monetization."],
-  guia: ["O que cada número quer dizer, as metas e o que já aprendemos.", "What each number means, the targets and what we've learned."],
+  analise: ["As views de cada dia, o porquê das mudanças sugeridas, como os últimos vídeos estão indo, o que funciona e o caminho até a monetização.", "Daily views, the reasons behind the suggested changes, how the latest videos are doing, what works and the road to monetization."],
+  guia: ["O que cada número quer dizer, as referências de cada rede comparadas com o seu canal e o que já aprendemos.", "What each number means, each network's benchmarks compared with your channel and what we've learned."],
 };
 
 function foco() {
@@ -621,7 +817,7 @@ function metas() {
   const ls = [["tiktok", "Creator Rewards", [[seguidores("tiktok") ?? C.tiktok, 10000, L("seguidores", "followers")], [C.tiktok30, 100000, L("views em 30 dias", "views in 30 days")]]],
     ["youtube", L("Programa de Parcerias", "Partner Program"), [[seguidores("youtube") ?? C.youtube, 1000, L("inscritos", "subscribers")], [C.youtube90, 10000000, L("views de Shorts em 90 dias", "Shorts views in 90 days")]]],
     ["instagram", L("Meta do canal", "Channel goal"), [[seguidores("instagram") ?? C.instagram, 10000, L("seguidores", "followers")]]]];
-  return `<section><h2>${L("Rumo à monetização", "Road to monetization")}</h2><div class="kpis">${ls.map(([r, prog, xs]) =>
+  return `<section class="tom tomAgenda"><h2>${tomIc("sobe")}${L("Rumo à monetização", "Road to monetization")}</h2><div class="kpis">${ls.map(([r, prog, xs]) =>
     `<div class="kpi" style="--c:${COR[r]}"><div class="lab">${iconeRede(r)}<span><b style="color:var(--text);font-weight:600">${NOME[r]}</b> ${esc(prog)}</span></div>${xs.map(([a, b, txt]) =>
       `<div class="meta-l"><b>${fmt(a)}</b> <span class="muted">${L("de", "of")} ${fmt(b)} ${esc(txt)}</span></div><div class="barra"><i style="width:${Math.min(100, ((+a || 0) / b) * 100).toFixed(1)}%"></i></div>`).join("")}</div>`).join("")}</div>
     <p class="muted small">${L("As views de 30 e 90 dias são calculadas pelo robô a cada coleta. Só anote à mão se precisar corrigir.", "30- and 90-day views are calculated by the collector on every run. Only enter them by hand to correct them.")}</p></section>`;
@@ -663,12 +859,12 @@ function abaAgenda() {
 
 // selo de cada vídeo: como ele está contra os outros na mesma idade
 function seloVideo(l, com) {
-  if (!com.includes(l) || com.length < 2) return `<span class="st" style="--c:var(--s3)">${L("cedo para comparar", "too early to compare")}</span>`;
-  const m = media(com.filter((o) => o !== l).map((o) => o.vComum)), r = m ? l.vComum / m : null;
-  if (r == null) return "";
-  if (r >= 1.3) return `<span class="st" style="--c:var(--good)">${vezes(r)} ${L("a média", "the average")}</span>`;
-  if (r <= 0.7) return `<span class="st" style="--c:var(--bad)">${r < 0.1 ? L("menos de 0,1×", "under 0.1×") : fmt(r, 1) + "×"} ${L("a média", "the average")}</span>`;
-  return `<span class="st" style="--c:var(--s4)">${L("na média", "on par")}</span>`;
+  if (!com.includes(l)) return `<span class="st" style="--c:var(--s3)">${Date.now() - (l.pub || 0) < 24 * HORA ? L("cedo para comparar", "too early to compare") : L("sem comparação", "no comparison")}</span>`;
+  const r = l.nota;
+  if (r == null) return `<span class="st" style="--c:var(--s3)">${L("poucos vídeos antes", "few videos before")}</span>`;
+  if (r >= 1.3) return `<span class="st" style="--c:var(--good)">${vezes(r)} ${L("o normal", "normal")}</span>`;
+  if (r <= 0.7) return `<span class="st" style="--c:var(--bad)">${r < 0.1 ? L("menos de 0,1×", "under 0.1×") : fmt(r, 1) + "×"} ${L("o normal", "normal")}</span>`;
+  return `<span class="st" style="--c:var(--s4)">${L("no normal", "normal")}</span>`;
 }
 function tileVideo(l, sel, com) {
   const v = l.v;
@@ -739,13 +935,127 @@ function abaDetalhe(num, COM) {
         <button class="prim">${t("save")}</button></form></details></section>`;
 }
 
+// evidência de cada mudança sugerida: o número deste vídeo contra a referência, em barras
+function evidencia(recs) {
+  const valor = (v, e) => (e.un === "%" ? fmt(v, v < 1 ? 2 : v < 10 ? 1 : 0) + "%" : e.un === "×" ? fmt(v, 1) + L("× o normal", "× normal") : fmt(v, v < 10 ? 1 : 0) + e.un);
+  const itens = recs.map((r) => {
+    const e = r.ev; let bars = "";
+    if (e && e.a != null) {
+      const mx = e.b == null ? (e.un === "%" ? 100 : e.a) : Math.max(e.a, e.b) || 1;
+      const linha = (lab, v, cls) => `<div class="eBar ${cls}"><span class="eRot">${esc(lab)}</span><span class="eTrilho"><i style="width:${Math.max(2, Math.min(100, (v / mx) * 100)).toFixed(1)}%"></i></span><b class="eVal num">${valor(v, e)}</b></div>`;
+      bars = `<div class="eBars">${linha(e.aLab, e.a, "eEste")}${e.b != null ? linha(e.bLab, e.b, "eRef") : ""}</div>`;
+    }
+    return `<li><p class="eTit">${esc(r.txt)}</p>${bars}<p class="why">${esc(r.why)}</p></li>`;
+  });
+  return `<section class="tom tomAnalise"><h2>${tomIc("analise")}${L("Por que essas mudanças", "Why these changes")}<span class="sp"></span><a href="#producao" class="lk-mais">${L("ver na Produção", "see in Production")} ${ic("seta")}</a></h2>
+    <p class="muted small">${L("As mudanças sugeridas para o próximo vídeo e o número que levou a cada uma.", "The changes suggested for the next video and the number behind each one.")}</p>
+    ${itens.length ? `<ol class="recs evid">${itens.join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>`;
+}
+
+// os últimos vídeos contra a média dos outros na mesma idade, rede por rede (a ação fica no "Precisa de você")
+function recentes() {
+  const pub = LINHAS.filter((l) => l.views != null && l.pub && l.pub < Date.now());
+  const ult = [...pub].sort((a, b) => b.pub - a.pub).slice(0, 3);
+  const linha = (l, rede) => {
+    const c = razaoMesmaIdade(l, rede, pub);
+    if (!l.redes[rede].m) return `<div class="rRede">${iconeRede(rede)}<span class="muted small rSem">${L("sem números nessa rede", "no numbers on this network")}</span></div>`;
+    if (!c) return `<div class="rRede">${iconeRede(rede)}<span class="muted small rSem">${idadeDados(l, [rede]) < 1 ? L("cedo para comparar", "too early to compare") : L("poucos vídeos para comparar nessa idade", "not enough videos at this age to compare")}</span></div>`;
+    // mesmas regras dos alertas do Hoje, para as duas telas nunca discordarem
+    const real = (Date.now() - l.pub) / HORA, fimR = fimSerie(rede, l.redes[rede].p), fresco = fimR && Date.now() - fimR <= 3 * HORA;
+    const antes = c.h >= 2 ? razaoMesmaIdade(l, rede, null, c.h - 1) : null;
+    const st = real > 48 ? ["var(--s3)", L("mais de 48 h", "over 48 h")] : !fresco ? ["var(--s3)", L("números parados", "numbers stalled")] : real < 3 ? ["var(--s3)", L("cedo", "early")]
+      : c.razao >= 2 && antes?.razao >= 2 && c.views >= 200 ? ["var(--good)", L("viralizando", "going viral")]
+      : c.razao <= 0.5 && antes?.razao <= 0.5 && c.h >= 6 ? ["var(--bad)", L("abaixo", "below")] : ["var(--s4)", L("normal", "normal")];
+    return `<div class="rRede" title="${esc(L(`${fmt(c.views)} views em ${Math.round(c.h)} h; o normal do canal nessa idade é ${fmt(c.media)} (mediana dos ${c.n} vídeos anteriores)`, `${fmt(c.views)} views at ${Math.round(c.h)} h; the channel's normal at that age is ${fmt(c.media)} (median of the ${c.n} previous videos)`))}">${iconeRede(rede)}
+      <span class="rTrilho"><i style="width:${Math.max(2, Math.min(100, (c.razao / 3) * 100)).toFixed(1)}%;background:${COR[rede]}"></i><span class="rUm"></span></span>
+      <b class="num rX">${vezes(c.razao)}</b><span class="st" style="--c:${st[0]}">${st[1]}</span></div>`;
+  };
+  const cards = ult.map((l) => `<article class="rVid"><div class="rCab">${capa(l.v, "pq")}<div><b>${esc(l.v.num)} · ${esc(nomeV(l.v))}</b><span class="muted small">${L(`publicado há ${idade(Date.now() - l.pub)}`, `published ${idade(Date.now() - l.pub)} ago`)}</span></div></div>
+    ${REDES.map((r) => linha(l, r)).join("")}</article>`).join("");
+  return `<section class="tom tomVideo"><h2>${tomIc("sobe")}${L("Como os últimos vídeos estão indo", "How the latest videos are doing")}</h2>
+    ${cards ? `<p class="muted small">${L("Views de cada rede contra o normal do canal na mesma idade (a mediana dos 10 vídeos anteriores, na idade atual de cada vídeo). A linha marca o normal (1×); a barra vai até 3×.", "Each network's views against the channel's normal at the same age (the median of the 10 previous videos, at each video's current age). The line marks normal (1×); the bar goes up to 3×.")}</p><div class="rLista">${cards}</div>
+      <p class="muted small">${L("Para vídeos de até 48 h, o que fazer aparece em", "For videos up to 48 h old, what to do is listed under")} <a href="#hoje">${L("Precisa de você, no Hoje", "Needs you, on Today")}</a>.</p>` : `<p class="muted">${t("nodata")}</p>`}</section>`;
+}
+
+// views ganhas por dia (ou por semana, em períodos longos), por rede
+const PERIODOS_ANA = [["7d", "7 dias", "7 days"], ["30d", "30 dias", "30 days"], ["total", "Desde o início", "Since the start"], ["datas", "Escolher datas", "Pick dates"]];
+function janelaAna() {
+  const desde = dadosDesde(), hj = hojeISO(), min = desde ? isoDia(desde) : hj, p = S.perAna;
+  let ini, fim = hj, pedido;
+  if (p === "datas") { const j = janelaDatas(); ini = j.ini; fim = j.fim; }
+  else if (p === "total") ini = min;
+  else ini = isoDia(Date.now() - ((p === "30d" ? 30 : 7) - 1) * DIA);
+  pedido = ini; if (ini < min) ini = min;
+  return { ini, fim, min, cortado: pedido < min };
+}
+// views de um post em cada instante da lista (mesma regra de viewsNoInstante, numa passada só)
+function valoresNosLimites(rede, p, bs) {
+  if (!serieDe(rede, p)?.T.length) return null;
+  return bs.map((t) => viewsAt(rede, p, t));
+}
+function viewsPorDia() {
+  const j = janelaAna(), t0 = msDia(j.ini), tFim = Math.min(Date.now(), msDia(j.fim) + DIA);
+  const dias = Math.round((msDia(j.fim) - t0) / DIA) + 1, passo = dias > 62 ? 7 : 1;
+  const bs = []; for (let t = t0; t < tFim; t += passo * DIA) bs.push(t);
+  bs.push(tFim);
+  const cols = bs.slice(0, -1).map((t, k) => ({ t, fimT: bs[k + 1], r: Object.fromEntries(REDES.map((r) => [r, 0])), tem: false }));
+  for (const p of D.posts) {
+    if (!REDES.includes(p.rede)) continue;
+    const vs = valoresNosLimites(p.rede, p, bs); if (!vs) continue;
+    for (let k = 0; k < cols.length; k++) if (vs[k] != null && vs[k + 1] != null) { cols[k].r[p.rede] += vs[k + 1] - vs[k]; cols[k].tem = true; }
+  }
+  for (const c of cols) for (const r of REDES) c.r[r] = Math.max(0, Math.round(c.r[r]));
+  return { ...j, cols, passo, t0, tFim };
+}
+function grafDias() {
+  const Q = viewsPorDia(), { cols, passo } = Q;
+  const j = S.perAna === "datas" ? janelaDatas() : null;
+  const datas = j ? `<span class="perDatas"><label>${L("de", "from")} <input type="date" id="perIni" value="${j.ini}" min="${j.min}" max="${j.max}"></label><label>${L("até", "to")} <input type="date" id="perFim" value="${j.fim}" min="${j.min}" max="${j.max}"></label></span>` : "";
+  const barra = `<div class="perBar"><div class="seg" role="group" aria-label="${L("Período", "Period")}">${PERIODOS_ANA.map(([k, pt, en]) => `<button type="button" data-pera="${k}" aria-pressed="${S.perAna === k}"${k === "datas" ? ` aria-label="${L(pt, en)}" title="${L(pt, en)}"` : ""}>${k === "datas" ? `${ic("agenda")}<span class="naoCel"> ${L(pt, en)}</span>` : k === "total" ? `<span class="naoCel">${L(pt, en)}</span><span class="soCel">${L("Tudo", "All")}</span>` : L(pt, en)}</button>`).join("")}</div>${datas}</div>`;
+  const cab = `<h2>${tomIc("resultados")}${passo === 7 ? L("Views por semana em cada rede", "Weekly views per network") : L("Views por dia em cada rede", "Daily views per network")}</h2>${barra}`;
+  if (!cols.length || !cols.some((c) => c.tem)) return `<section class="tom tomAnalise diaCard">${cab}<p class="muted">${t("nodata")}</p></section>`;
+  const soma = (c) => REDES.reduce((a, r) => a + c.r[r], 0);
+  const tots = Object.fromEntries(REDES.map((r) => [r, cols.reduce((a, c) => a + c.r[r], 0)])), total = REDES.reduce((a, r) => a + tots[r], 0);
+  const cel = innerWidth < 700, W = cel ? 640 : 1000, H = cel ? 330 : 250, Lm = cel ? 80 : 56, B = cel ? 40 : 30, Tp = 12, Rm = 8, n = cols.length; // no celular o desenho é mais alto, para o texto não encolher
+  const ymax = eixoRedondo(Math.max(10, ...cols.map(soma)) * 1.04, 4), slot = (W - Lm - Rm) / n, bw = Math.min(34, slot * 0.72);
+  const Y = (v) => H - B - (v / ymax) * (H - B - Tp);
+  const rotulo = (c) => (passo === 7 ? L(`semana de ${fCurta(isoDia(c.t))}`, `week of ${fCurta(isoDia(c.t))}`) : fCurta(isoDia(c.t)));
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const v = (ymax / 4) * i; g += `<line x1="${Lm}" x2="${W - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grade)"/><text x="${Lm - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; }
+  const cada = Math.ceil(n / 7);
+  cols.forEach((c, k) => {
+    const parcial = c.fimT >= Date.now() - 60e3 && Date.now() - c.t < passo * DIA;
+    const x = Lm + k * slot + (slot - bw) / 2; let base = H - B, segs = "", primeiro = true;
+    for (const r of REDES) {
+      const h = (c.r[r] / ymax) * (H - B - Tp); if (h <= 0) continue;
+      const gap = primeiro ? 0 : 2, alt = Math.max(1, h - gap);
+      segs += `<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${alt.toFixed(1)}" rx="2" fill="${COR[r]}"/>`;
+      base -= h; primeiro = false;
+    }
+    const tip = `<b>${esc(rotulo(c))}${parcial ? L(" (até agora)", " (so far)") : ""}</b>${REDES.map((r) => `<span><i style="background:${COR[r]}"></i>${NOME[r]} <b>${fmt(c.r[r])}</b></span>`).join("")}<span>${L("Total", "Total")} <b>${fmt(soma(c))}</b></span>`;
+    g += `<g class="dCol${parcial ? " dParcial" : ""}" tabindex="0" role="img" data-tip="${esc(tip)}" aria-label="${esc(`${rotulo(c)}: ${fmt(soma(c))} views`)}"><rect class="hit" x="${(Lm + k * slot).toFixed(1)}" y="${Tp}" width="${slot.toFixed(1)}" height="${H - B - Tp}" fill="transparent"/>${segs}</g>`;
+    if (k % cada === 0) g += `<text x="${(Lm + k * slot + slot / 2).toFixed(1)}" y="${H - (cel ? 6 : 8)}" text-anchor="middle">${esc(parcial && passo === 1 ? L("hoje", "today") : fCurta(isoDia(c.t)))}</text>`;
+  });
+  const melhor = cols.reduce((a, c) => (soma(c) > soma(a) ? c : a));
+  const dur = Q.tFim - Q.t0, desde = dadosDesde();
+  const va = desde && desde <= Q.t0 - dur + 6 * HORA ? ganhoViews(REDES, Q.t0 - dur, Q.t0) : null;
+  const periodoTxt = Q.ini === Q.fim ? L(`em ${fCurta(Q.ini)}`, `on ${fCurta(Q.ini)}`) : L(`de ${fCurta(Q.ini)} a ${fCurta(Q.fim)}`, `from ${fCurta(Q.ini)} to ${fCurta(Q.fim)}`);
+  const notaCal = S.perAna === "7d" || S.perAna === "30d" ? `<p class="muted small">${L("Aqui os dias são do calendário, de 0 h a 24 h. No Hoje, \"7 dias\" e \"30 dias\" contam as últimas horas corridas a partir de agora, por isso o total pode ser um pouco diferente.", "Here days are calendar days, midnight to midnight. On Today, \"7 days\" and \"30 days\" count rolling hours back from now, so the total can differ a little.")}</p>` : "";
+  const resumo = `<div class="dRes"><div><b class="big num">${fmt(total)}</b> <span class="muted">${L("views ganhas", "views gained")} ${periodoTxt}</span>${va ? `<p class="rede-w">${compPct(total, va, L("que o período anterior do mesmo tamanho", "vs the previous period of the same length"))}</p>` : ""}</div>
+    ${n > 1 ? `<div class="dMelhor"><span class="muted small">${passo === 7 ? L("Melhor semana", "Best week") : L("Melhor dia", "Best day")}</span><b>${esc(passo === 7 ? fCurta(isoDia(melhor.t)) : fDia(isoDia(melhor.t), { weekday: "short", day: "2-digit", month: "2-digit" }))}</b><span class="muted small">${fmt(soma(melhor))} views · ${total ? fmt((soma(melhor) / total) * 100, 0) : 0}% ${L("do período", "of the period")}</span></div>` : ""}</div>`;
+  const leg = `<ul class="leg-d dLeg">${REDES.map((r) => `<li>${redeN(r)}<b>${fmt(tots[r])}</b><span class="muted">${total ? fmt((tots[r] / total) * 100, 0) + "%" : "—"}</span></li>`).join("")}</ul>`;
+  const nota = Q.cortado ? `<p class="muted small">${L(`Os números começam em ${fCurta(Q.min)}, quando o robô começou a coletar.`, `Numbers start on ${fCurta(Q.min)}, when the collector started.`)}</p>` : "";
+  return `<section class="tom tomAnalise diaCard">${cab}${resumo}
+    <svg class="chart diaGraf" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(L(`Views por ${passo === 7 ? "semana" : "dia"} ${periodoTxt}: ${fmt(total)} no total`, `Views per ${passo === 7 ? "week" : "day"} ${periodoTxt}: ${fmt(total)} in total`))}">${g}</svg>
+    ${leg}${notaCal}<p class="cap">${passo === 7 ? L("Período longo: cada barra soma uma semana. Toque ou passe o mouse numa barra para ver os números.", "Long period: each bar is one week's total. Tap or hover a bar to see the numbers.") : L("Views ganhas em cada dia, somando todos os vídeos. Toque ou passe o mouse numa barra para ver os números. A barra mais clara é o dia de hoje, que ainda não acabou.", "Views gained each day across all videos. Tap or hover a bar to see the numbers. The lighter bar is today, which isn't over yet.")}</p>${nota}</section>`;
+}
+
 function abaAnalise(alertas, recs) {
   const opV = D.videos.map((v) => `<option value="${v.num}">${v.num} · ${esc(nomeV(v).slice(0, 40))}</option>`).join("");
-  return `<div class="duo">
-      <section class="tom tomAnalise"><h2>${tomIc("analise")}${t("recs")}</h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
-      <section class="tom tomVideo"><h2>${tomIc("alerta")}${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic(a.c === "hot" ? "sobe" : a.c === "cold" ? "desce" : "alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="muted">${L("Nenhum alerta: os vídeos das últimas 48 h estão perto da média.", "No alerts: videos from the last 48 h are close to the average.")}</p>`}</section>
-    </div>
+  return `${grafDias()}
+    <div class="duo anaDuo">${evidencia(recs)}${recentes()}</div>
     ${secaoFunciona(LINHAS)}
+    ${metas()}
     <section><details><summary>${ic("ajustes")} ${t("edit")}</summary><p class="muted small">${L("Marque o que cada vídeo tem: a análise usa isso para achar o que funciona.", "Mark what each video has: the analysis uses it to find what works.")}</p><form class="form" id="fv">
       <label>${t("video")}<select name="num" id="fvnum">${opV}</select></label>
       <label>${t("format")}<select name="formato"><option value="fabula">${t("fable")}</option><option value="caso_real">${t("real")}</option></select></label>
@@ -773,28 +1083,48 @@ function abaIdeias() {
       <p class="muted small">${L("“Usar” avisa o Claude para encaixar o caso na agenda.", "“Use” tells Claude to fit the story into the schedule.")}</p></section>`;
 }
 
-const METAS = [["TikTok", L("Assistiram até o fim", "Watched to the end"), "15%", "25%+"], ["TikTok", L("Compartilhamentos ÷ views", "Shares ÷ views"), L("0,5%", "0.5%"), "1%+"],
-  ["YouTube", L("Vistos (não deslizaram)", "Viewed (didn't swipe)"), "70%", "80%+"], ["YouTube", L("Retenção média", "Avg. retention"), "70%", "90%+"],
-  ["Instagram", L("Envios/compart. ÷ views", "Sends/shares ÷ views"), L("0,5%", "0.5%"), "1%+"], ["Instagram", L("Não pularam (3 s)", "Didn't skip (3 s)"), "60%", "75%+"], [L("Todas", "All"), L("Salvamentos ÷ views", "Saves ÷ views"), L("0,3%", "0.3%"), "1%+"]];
+// referências de mercado por rede; "Seu canal" é a média dos últimos 10 vídeos (só o que as APIs informam)
+function taxaCanal(redes, k) {
+  let n = 0, v = 0;
+  for (const l of publicados().slice(-10)) for (const r of redes) { const m = l.redes[r].m; if (m?.[k] != null && m.views) { n += m[k]; v += m.views; } }
+  return v >= 200 ? (n / v) * 100 : null;
+}
+function mediaCanal(rede, k) { return media(publicados().slice(-10).map((l) => l.redes[rede].m?.[k]).filter((x) => x != null)); }
+const REFS = () => [
+  { rede: "tiktok", m: L("Assistiram até o fim", "Watched to the end"), ok: 15, forte: 25 },
+  { rede: "tiktok", m: L("Compartilhamentos ÷ views", "Shares ÷ views"), ok: 0.5, forte: 1, v: () => taxaCanal(["tiktok"], "compartilhamentos") },
+  { rede: "youtube", m: L("Vistos (não deslizaram)", "Viewed (didn't swipe)"), ok: 70, forte: 80 },
+  { rede: "youtube", m: L("Retenção média", "Avg. retention"), ok: 70, forte: 90, v: () => mediaCanal("youtube", "pct_assistido") },
+  { rede: "instagram", m: L("Envios e compartilhamentos ÷ views", "Sends and shares ÷ views"), ok: 0.5, forte: 1, v: () => taxaCanal(["instagram"], "compartilhamentos") },
+  { rede: "instagram", m: L("Não pularam (3 s)", "Didn't skip (3 s)"), ok: 60, forte: 75 },
+  { rede: null, m: L("Salvamentos ÷ views", "Saves ÷ views"), ok: 0.3, forte: 1, v: () => taxaCanal(REDES, "salvos") },
+];
+function linhaRef(x) {
+  const pc = (n) => fmt(n, n < 1 ? 2 : n < 10 ? 1 : 0) + "%", v = x.v ? x.v() : null;
+  const vr = v == null ? null : +v.toFixed(v < 1 ? 2 : v < 10 ? 1 : 0); // o selo decide pelo número que aparece na tela
+  const st = vr == null ? null : vr >= x.forte ? ["var(--good)", L("forte", "strong")] : vr >= x.ok ? ["var(--s4)", "ok"] : ["var(--warn)", L("abaixo", "below")];
+  const seu = !x.v ? `<span class="muted small">${L("só no app da rede", "only in the network's app")}</span>` : v == null ? `<span class="muted small">${L("poucos dados ainda", "not enough data yet")}</span>` : `<b class="num">${pc(v)}</b> <span class="st" style="--c:${st[0]}">${st[1]}</span>`;
+  return `<tr><td data-lab="${L("Rede", "Network")}">${x.rede ? redeN(x.rede) : L("Todas", "All")}</td><td data-lab="${L("Métrica", "Metric")}">${esc(x.m)}</td><td data-lab="Ok" class="num">${pc(x.ok)}</td><td data-lab="${L("Forte", "Strong")}" class="num">${pc(x.forte)}+</td><td data-lab="${L("Seu canal", "Your channel")}" class="refSeu">${seu}</td></tr>`;
+}
 function abaGuia() {
   const ap = [...D.aprendizados].sort((a, b) => (b.data || "").localeCompare(a.data || ""));
   return `<div class="duo">
-    <section><h2>${L("O que o algoritmo mais pesa", "What the algorithm weighs most")}</h2><ol class="recs">
+    <section class="tom tomAnalise"><h2>${tomIc("analise")}${L("O que o algoritmo mais pesa", "What the algorithm weighs most")}</h2><ol class="recs">
       <li><b>${L("Tempo assistido e retenção.", "Watch time and retention.")}</b><div class="why">${L("Quanto do vídeo as pessoas veem. É o sinal mais forte nas três redes.", "How much of the video people watch. The strongest signal everywhere.")}</div></li>
       <li><b>${L("Ver até o fim e reassistir.", "Finishing and rewatching.")}</b><div class="why">${L("Em vídeo de 60–90 s, terminar é raro: quem termina vale muito.", "Rare in 60–90 s videos, so it counts a lot.")}</div></li>
       <li><b>${L("Compartilhamentos e salvamentos.", "Shares and saves.")}</b><div class="why">${L("Pesam mais que curtidas. No Instagram, o envio por mensagem é o sinal nº 1 (Adam Mosseri, chefe do Instagram).", "Weigh more than likes. On Instagram, DM sends are the #1 signal (Adam Mosseri, head of Instagram).")}</div></li>
       <li><b>${L("Comentários.", "Comments.")}</b><div class="why">${L("Por isso a pergunta no fim: abre conversa e prende a pessoa mais tempo.", "That's why the closing question: it starts a conversation and keeps people watching longer.")}</div></li>
       <li><b>${L("Curtidas.", "Likes.")}</b><div class="why">${L("Contam, mas são o sinal mais fraco.", "They count, but they're the weakest signal.")}</div></li></ol></section>
-    <section><h2>${L("Como diagnosticar", "How to diagnose")}</h2><div class="diag">
+    <section class="tom tomVideo"><h2>${tomIc("alerta")}${L("Como diagnosticar", "How to diagnose")}</h2><div class="diag">
       <div><span>${L("Muita gente desliza nos 3 primeiros segundos", "Many swipe in the first 3 s")}</span><b class="bad">${L("gancho fraco", "weak hook")}</b></div>
       <div><span>${L("A retenção despenca no meio", "Retention drops in the middle")}</span><b class="med">${L("ritmo lento ou cena parada", "slow pace or static scene")}</b></div>
       <div><span>${L("Retenção boa, quase nada de compartilhamento", "Good retention, few shares")}</span><b class="med">${L("faltou reviravolta", "missing twist")}</b></div>
       <div><span>${L("Muitos comentários discutindo o caso", "Lots of comments arguing")}</span><b class="good">${L("repetir o tema", "repeat the theme")}</b></div>
       <div><span>${L("Muitas views, poucos seguidores novos", "Lots of views, few new followers")}</span><b class="med">${L("série e “parte 2”", "series and “part 2”")}</b></div></div></section></div>
-    <section><h2>${L("Metas por rede (vídeos de 61–90 s)", "Targets per network (61–90 s videos)")}</h2><div class="scroll"><table><thead><tr><th>${L("Rede", "Network")}</th><th>${L("Métrica", "Metric")}</th><th>Ok</th><th>${L("Forte", "Strong")}</th></tr></thead>
-      <tbody>${METAS.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-      <p class="muted small">${L("Referências de mercado (dez/2026). Nenhuma rede publica metas oficiais: o melhor é comparar com os próprios vídeos, que é o que a aba Análise faz.", "Market references (Dec 2026). No network publishes official targets: the best yardstick is your own videos, which is what the Analysis tab does.")}</p></section>
-    <section><h2>${L("Aprendizados do canal", "Channel learnings")} (${ap.length})</h2>
+    <section class="tom tomAnalise"><h2>${tomIc("resultados")}${L("Referências por rede", "Benchmarks per network")} <span class="muted small">${L("vídeos de 61 a 90 s", "61 to 90 s videos")}</span></h2><div class="scroll"><table class="refTab"><thead><tr><th>${L("Rede", "Network")}</th><th>${L("Métrica", "Metric")}</th><th>Ok</th><th>${L("Forte", "Strong")}</th><th>${L("Seu canal", "Your channel")}</th></tr></thead>
+      <tbody>${REFS().map(linhaRef).join("")}</tbody></table></div>
+      <p class="muted small">${L("Referências de mercado (dez/2026). Nenhuma rede publica metas oficiais. \"Seu canal\" é a média dos últimos 10 vídeos; algumas métricas só aparecem no aplicativo de cada rede, e o robô não consegue ler. Comparar com os próprios vídeos continua sendo o melhor termômetro, e é o que a aba Análise faz.", "Industry benchmarks (Dec 2026). No network publishes official targets. \"Your channel\" is the average of the last 10 videos; some metrics only show in each network's app and the collector can't read them. Comparing with your own videos is still the best yardstick, which is what the Analysis tab does.")}</p></section>
+    <section class="tom tomIdeia"><h2>${tomIc("ideias")}${L("Aprendizados do canal", "Channel learnings")} (${ap.length})</h2>
       <form class="form" id="fa"><label class="w3">${L("O que aprendemos", "What we learned")}<input name="texto" required placeholder="${L("Ex.: ganchos com data e lugar seguraram mais nos 3 primeiros segundos", "E.g.: hooks with a date and place held better in the first 3 seconds")}"></label><button class="prim">${L("Adicionar", "Add")}</button></form>
       <div class="lista mt">${ap.map((a) => `<div class="aprend"><span class="muted small">${esc(fDia(a.data, { day: "2-digit", month: "2-digit" }))}</span><span>${esc(a.texto)}${a.fonte ? ` <span class="muted small">· ${esc(a.fonte)}</span>` : ""}</span><button class="mini" data-dela="${esc(a.id)}" aria-label="${L("Remover", "Remove")}">${ic("x")}</button></div>`).join("") || `<p class="muted">${L("Nenhum aprendizado anotado ainda.", "No learnings noted yet.")}</p>`}</div></section>
     <p class="muted small">${L("Fontes", "Sources")}: <a href="https://blog.hootsuite.com/tiktok-algorithm/">Hootsuite</a> · <a href="https://support.google.com/youtube/answer/12220281">${L("Ajuda do YouTube", "YouTube Help")}</a> · <a href="https://1of10.com/blog/youtube-shorts-analytics/">1of10</a> · <a href="https://www.bytecap.io/research/youtube-shorts-retention-benchmarks">Bytecap</a> · <a href="https://www.socialmediaexaminer.com/?p=251758">Social Media Examiner</a></p>`;
@@ -923,24 +1253,17 @@ function area(vals, cor, W = 220, H = 64) {
 function publicados() { return LINHAS.filter((l) => l.pub && l.pub <= Date.now()).sort((a, b) => a.pub - b.pub); }
 
 // views de um post num instante: a última leitura até ali (0 se ainda não tinha sido publicado)
-function viewsNoInstante(rede, p, t) {
-  const s = D.serie[rede + "|" + p.post_id]; if (!s) return null;
-  let v = null;
-  for (const q of s) { if (ms(q.lido_em) > t) break; if (q.views != null) v = q.views; }
-  if (v != null) return v;
-  const pub = ms(p.publicado_em);
-  if (pub && pub >= t) return 0;
-  const f = s.find((q) => q.views != null); return f ? f.views : null; // leituras começaram depois: usa a primeira como base
-}
+function viewsNoInstante(rede, p, t) { return viewsAt(rede, p, t); }
+// views ganhas entre dois instantes; uma recontagem para baixo (a rede às vezes corrige) desconta, em vez de virar zero
 function ganhoViews(redes, ini, fim, num) {
   let tot = 0, ok = false;
   for (const p of D.posts) {
     if (!redes.includes(p.rede) || (num && p.video_num !== num)) continue;
-    const a = viewsNoInstante(p.rede, p, ini), b = viewsNoInstante(p.rede, p, fim);
+    const a = viewsAt(p.rede, p, ini), b = viewsAt(p.rede, p, fim);
     if (a == null || b == null) continue;
-    ok = true; tot += Math.max(0, b - a);
+    ok = true; tot += b - a;
   }
-  return ok ? tot : null;
+  return ok ? Math.max(0, Math.round(tot)) : null;
 }
 const DIA = 24 * HORA;
 // a semana anterior só vale como comparação se já havia leituras 14 dias atrás
@@ -971,10 +1294,9 @@ function valorRede(rede, linhas) {
     const todos = publicados(), u = todos[todos.length - 1], ps = todos.filter((l) => l.redes[rede].m);
     if (!u) return { v: null, rot: L("sem vídeo publicado", "no published video"), comp: "" };
     if (!u.redes[rede].m) return { v: null, rot: L(`o ${u.v.num} ainda não tem números nessa rede`, `${u.v.num} has no numbers on this network yet`), comp: "" };
-    const h = idadeDados(u, [rede]), vs = ps.filter((o) => o !== u).map((o) => viewsEm(rede, o.redes[rede].p, o.redes[rede].pub, h)).filter((x) => x != null);
-    const m = vs.length >= 2 ? media(vs) : null, r = m ? u.redes[rede].m.views / m : null;
+    const c = razaoMesmaIdade(u, rede), r = c?.razao;
     return { v: u.redes[rede].m.views, rot: L(`views do ${u.v.num}`, `views of ${u.v.num}`),
-      comp: r ? `<b class="${r >= 1 ? "up" : "down"}">${vezes(r)}</b> <span class="muted">${L("a média na mesma idade", "the average at the same age")}</span>` : "" };
+      comp: r ? `<b class="${r >= 1 ? "up" : "down"}">${vezes(r)}</b> <span class="muted">${L("o normal do canal na mesma idade", "the channel's normal at the same age")}</span>` : "" };
   }
   if (per === "datas") {
     const j = janelaDatas(), dur = j.t1 - j.t0, desde = dadosDesde();
@@ -1001,12 +1323,17 @@ function compSemana(atual, ant) {
   const p = Math.round((atual / ant - 1) * 100);
   return `<b class="${p >= 0 ? "up" : "down"}">${p >= 0 ? "+" : "−"}${Math.abs(p)}%</b> <span class="muted">${L("que a semana anterior", "vs the previous week")}</span>`;
 }
+// seguidores ganhos entre dois instantes
 function seguidoresGanhos(rede, desde, ate = Infinity) {
   const cs = D.contas.filter((c) => c.rede === rede && c.seguidores != null).sort((a, b) => ms(a.lido_em) - ms(b.lido_em));
   if (cs.length < 2) return null;
-  const base = [...cs].reverse().find((c) => ms(c.lido_em) <= desde) || cs[0];
-  const topo = [...cs].reverse().find((c) => ms(c.lido_em) <= ate) || base;
-  return topo.seguidores - base.seguidores;
+  const em = (t) => {
+    if (t <= ms(cs[0].lido_em)) return cs[0].seguidores;
+    // o robô só grava quando o número muda: em intervalo curto, vale o último número (degrau); num buraco longo, uma reta
+    for (let i = 1; i < cs.length; i++) { const t1 = ms(cs[i].lido_em); if (t1 > t) { const t0 = ms(cs[i - 1].lido_em), a = cs[i - 1].seguidores; return t1 - t0 <= 3 * HORA ? a : a + ((cs[i].seguidores - a) * (t - t0)) / (t1 - t0 || 1); } }
+    return cs[cs.length - 1].seguidores;
+  };
+  return Math.round(em(Math.min(ate, Date.now())) - em(desde));
 }
 function resumoSemana() {
   const ag = Date.now(), d7 = ag - 7 * DIA, d14 = ag - 14 * DIA, ant = semanaAnteriorValida();
@@ -1041,7 +1368,9 @@ function kpis(linhas) {
     const x = vals[rede], serie = pubs.map((l) => l.redes[rede].m?.views ?? null);
     return `<section class="card rede" style="--c:${COR[rede]}"><div class="rede-h">${iconeRede(rede)}<h2>${NOME[rede]}</h2></div>
       <div class="rede-n"><b class="big">${x.v != null ? fmt(x.v) : "—"}</b><span class="muted">${x.rot}</span></div>
-      ${x.comp ? `<p class="rede-w">${x.comp}</p>` : ""}
+      ${(() => { const par = redeParada(rede);
+        if (par) return `<p class="rede-w redeAviso">${ic("alerta")}<span>${par.desde ? L(`Último número automático: ${dataHora(par.desde)}. Pode estar incompleto.`, `Last automatic number: ${dataHora(par.desde)}. May be incomplete.`) : L(`${NOME[rede]} sem conexão: só números anotados à mão.`, `${NOME[rede]} not connected: hand-entered numbers only.`)}</span></p>`;
+        return x.comp ? `<p class="rede-w">${x.comp}</p>` : ""; })()}
       <p class="rede-s">${u ? `<b>${fmt(u.seguidores)}</b> ${segNome(rede)}${dif ? ` <span class="${dif > 0 ? "up" : "down"}">${dif > 0 ? "+" : ""}${fmt(dif)} ${quando}</span>` : ""}` : `<span class="muted">${L(`${segNome(rede)} ainda sem número`, `no ${segNome(rede)} count yet`)}</span>`}</p>
       ${area(serie, COR[rede])}<p class="cap">${L("views por vídeo · antigo → novo", "views per video · old → new")}</p></section>`;
   }).join("")}${donut(vals)}</div>`;
@@ -1100,8 +1429,8 @@ function veredito(alertas) {
   const quente = alertas.filter((a) => a.c === "hot").sort((a, b) => b.razao - a.razao)[0];
   const frio = alertas.filter((a) => a.c === "cold").sort((a, b) => a.razao - b.razao)[0];
   const al = quente || frio, grande = [], apoio = [];
-  if (al) grande.push(L(`O ${esc(al.num)} está ${al.c === "hot" ? "viralizando" : "abaixo"} no ${redeInline(al.rede)}: <b>${fmt(al.razao, 1)}×</b> a média na mesma idade.`,
-    `${esc(al.num)} is ${al.c === "hot" ? "going viral" : "under-performing"} on ${redeInline(al.rede)}: <b>${fmt(al.razao, 1)}×</b> the average at the same age.`));
+  if (al) grande.push(L(`O ${esc(al.num)} está ${al.c === "hot" ? "viralizando" : "abaixo"} no ${redeInline(al.rede)}: <b>${fmt(al.razao, 1)}×</b> o normal do canal na mesma idade.`,
+    `${esc(al.num)} is ${al.c === "hot" ? "going viral" : "under-performing"} on ${redeInline(al.rede)}: <b>${fmt(al.razao, 1)}×</b> the channel's normal at the same age.`));
   if (f) grande.push(f.status === "aguardando" ? L(`O <b>${esc(f.num)}</b> está pronto e esperando você.`, `<b>${esc(f.num)}</b> is ready and waiting for you.`)
     : f.status === "ajuste" ? L(`O ajuste do <b>${esc(f.num)}</b> está com o Claude.`, `Claude is working on the <b>${esc(f.num)}</b> change.`)
     : L(`Próximo: <b>${esc(nomeV(f))}</b>, ${quandoTxt(f)} às ${esc(f.hora || "12:00")}.`, `Next: <b>${esc(nomeV(f))}</b>, ${quandoTxt(f)} at ${esc(f.hora || "12:00")}.`));
@@ -1124,9 +1453,9 @@ function pendencias(alertas) {
   const porVid = (c) => { const g = {}; for (const a of alertas.filter((x) => x.c === c)) (g[a.num] ||= []).push(a); return Object.entries(g); };
   const redesX = (as) => as.map((a) => `${NOME[a.rede]} ${fmt(a.razao, 1)}×`).join(L(" e ", " and "));
   for (const [num, as] of porVid("hot"))
-    item(true, "sobe", L(`Responder os comentários do ${num} e preparar a parte 2 <span class="muted">(${redesX(as)} a média)</span>`, `Reply to ${num}'s comments and plan part 2 <span class="muted">(${redesX(as)} the average)</span>`), "videos");
+    item(true, "sobe", L(`Responder os comentários do ${num} e preparar a parte 2 <span class="muted">(${redesX(as)} o normal)</span>`, `Reply to ${num}'s comments and plan part 2 <span class="muted">(${redesX(as)} normal)</span>`), "videos");
   for (const [num, as] of porVid("cold"))
-    item(false, "desce", L(`Conferir gancho e horário do ${num} <span class="muted">(${redesX(as)} a média)</span>`, `Check ${num}'s hook and posting time <span class="muted">(${redesX(as)} the average)</span>`), "analise");
+    item(false, "desce", L(`Conferir gancho e horário do ${num} <span class="muted">(${redesX(as)} o normal)</span>`, `Check ${num}'s hook and posting time <span class="muted">(${redesX(as)} normal)</span>`), "analise");
   if (String(D.coleta?.status?.tiktok || "").includes("sem token")) item(false, "mao", L("Anotar os números do TikTok à mão", "Enter TikTok numbers by hand"), "videos");
   const C = D.cfg.contas || {};
   if (!C.atualizado || Date.now() - ms(C.atualizado) > 7 * 24 * HORA) item(false, "relogio", L("As views de 30 e 90 dias das metas não mudam há mais de 7 dias: confira se o robô está rodando", "The 30 and 90-day views in the goals haven't changed in over 7 days: check that the collector is running"), "videos");
@@ -1139,27 +1468,30 @@ function pendencias(alertas) {
 function cardUltimo() {
   const pubs = publicados(), ult = pubs[pubs.length - 1];
   if (!ult) return `<section class="card"><h2>${L("Último vídeo", "Latest video")}</h2><p class="muted">${t("nodata")}</p></section>`;
-  const outros = pubs.slice(0, -1);
-  let redes = REDES.filter((r) => ult.redes[r].p && outros.every((o) => o.redes[r].p));
+  const outros = anteriores(ult); // do mais novo ao mais antigo
+  // redes que o último tem e que os vídeos anteriores costumam ter (uma rede que faltou num vídeo antigo não tira a rede da conta)
+  let redes = REDES.filter((r) => ult.redes[r].p && outros.slice(0, N_REF).filter((o) => o.redes[r].p).length >= 3);
   if (!redes.length) redes = REDES.filter((r) => ult.redes[r].p);
   const tot = (l, h) => { let s = 0; for (const r of redes) { const v = viewsEm(r, l.redes[r].p, l.redes[r].pub, h); if (v == null) return null; s += v; } return s; };
   const real = (Date.now() - ult.pub) / HORA, ida = Math.min(real, idadeDados(ult, redes)), lim = Math.min(48, ida);
   const HS = [0, 1, 2, 3, 4, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48];
   const serieU = [...HS.filter((h) => h < lim), lim].map((h) => [h, tot(ult, h)]).filter((p) => p[1] != null);
+  // régua: os 10 vídeos anteriores mais recentes que têm números nessa idade; a linha tracejada é a mediana deles
+  const refSet = ida >= 1 ? outros.filter((o) => tot(o, lim) != null).slice(0, N_REF) : [];
   const serieM = [];
-  if (outros.length >= 2) for (const h of HS) { const vs = outros.map((o) => tot(o, h)); if (vs.some((x) => x == null)) break; serieM.push([h, media(vs)]); }
+  if (refSet.length >= 3) for (const h of HS) { const vs = refSet.map((o) => tot(o, h)); if (vs.some((x) => x == null)) break; serieM.push([h, mediana(vs)]); }
   const redesTxt = redes.map((r) => NOME[r]).join(" + ");
   let num = "", frase = "";
   if (ida < 1) frase = real < 1 ? L("A comparação com a média aparece depois da primeira hora.", "The comparison shows up after the first hour.") : L("Ainda não há números suficientes deste vídeo para comparar.", "Not enough numbers for this video to compare yet.");
   else {
-    const u = tot(ult, lim), vs = outros.map((o) => tot(o, lim)).filter((x) => x != null), m = vs.length >= 2 ? media(vs) : null;
+    const u = tot(ult, lim), m = refSet.length >= 3 ? mediana(refSet.map((o) => tot(o, lim))) : null, nR = refSet.length;
     if (u != null && m) {
       const pct = Math.round((u / m - 1) * 100), em = lim >= 48 ? L("nas primeiras 48 h", "in the first 48 h") : L(`em ${idade(lim * HORA)}`, `after ${idade(lim * HORA)}`);
       num = `<b class="${Math.abs(pct) < 5 ? "" : pct > 0 ? "up" : "down"}">${Math.abs(pct) < 5 ? "≈" : (pct > 0 ? "+" : "−") + Math.abs(pct) + "%"}</b>`;
-      frase = Math.abs(pct) < 5 ? L(`${fmt(u)} views ${em}, na média dos vídeos anteriores na mesma idade (${fmt(m)}).`, `${fmt(u)} views ${em}, in line with the previous videos at the same age (${fmt(m)}).`)
-        : L(`${fmt(u)} views ${em}: ${Math.abs(pct)}% ${pct > 0 ? "acima" : "abaixo"} da média dos vídeos anteriores na mesma idade, que era ${fmt(m)}.`,
-          `${fmt(u)} views ${em}: ${Math.abs(pct)}% ${pct > 0 ? "above" : "below"} the previous videos' average at the same age, which was ${fmt(m)}.`);
-    } else frase = L("Ainda não há vídeos anteriores suficientes na mesma idade para comparar.", "Not enough previous videos at the same age to compare yet.");
+      frase = Math.abs(pct) < 5 ? L(`${fmt(u)} views ${em}, igual ao normal do canal nessa idade (${fmt(m)}, a mediana dos ${nR} vídeos anteriores).`, `${fmt(u)} views ${em}, in line with the channel's normal at that age (${fmt(m)}, the median of the ${nR} previous videos).`)
+        : L(`${fmt(u)} views ${em}: ${Math.abs(pct)}% ${pct > 0 ? "acima" : "abaixo"} do normal do canal nessa idade, que é ${fmt(m)} (a mediana dos ${nR} vídeos anteriores).`,
+          `${fmt(u)} views ${em}: ${Math.abs(pct)}% ${pct > 0 ? "above" : "below"} the channel's normal at that age, which is ${fmt(m)} (the median of the ${nR} previous videos).`);
+    } else frase = L("A comparação aparece quando houver pelo menos 3 vídeos anteriores com números nessa idade.", "The comparison shows up once at least 3 previous videos have numbers at this age.");
     if (num && real - lim > 2 && lim < 48) frase += ` <span class="muted">${L(`Os números deste vídeo só foram atualizados até ${idade(lim * HORA)} depois de publicar, por isso a comparação é feita nessa idade.`, `This video's numbers were only updated up to ${idade(lim * HORA)} after publishing, so the comparison uses that age.`)}</span>`;
   }
   let graf = "";
@@ -1172,16 +1504,16 @@ function cardUltimo() {
     for (let i = 0; i <= 3; i++) { const v = (ymax / 3) * i; g += `<line x1="${Lm}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grade)"/><text x="${Lm - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; }
     for (const h of [0, 12, 24, 36, 48]) g += `<text x="${X(h)}" y="${H - 6}" text-anchor="middle">${h} h</text>`;
     if (num && serieM.length >= 2) { const um = serieM[serieM.length - 1];
-      g += `<path d="${path(serieM)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"><title>${t("avg_others")}</title></path><text x="${X(um[0]) + 6}" y="${Y(um[1]) + 4}" class="rot">${L("média", "average")}</text>`; }
+      g += `<path d="${path(serieM)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"><title>${t("avg_others")}</title></path><text x="${X(um[0]) + 6}" y="${Y(um[1]) + 4}" class="rot">${L("normal", "normal")}</text>`; }
     const uu = serieU[serieU.length - 1];
     g += `<path d="${path(serieU)}L${X(uu[0]).toFixed(1)},${Y(0)}L${X(0)},${Y(0)}Z" fill="url(#${id})"/>
       <path d="${path(serieU)}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><title>${esc(ult.v.num + " " + nomeV(ult.v))}</title></path>
       <circle cx="${X(uu[0])}" cy="${Y(uu[1])}" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><text x="${X(uu[0]) + 9}" y="${Y(uu[1]) - 9}" class="rot forte">${esc(ult.v.num)}</text>`;
-    graf = `<svg class="chart ultGraf" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L(`Views do ${ult.v.num} nas primeiras 48 horas comparadas com a média dos vídeos anteriores`, `${ult.v.num} views in the first 48 hours compared with the previous videos' average`))}">${g}</svg>
-      <p class="cap">${num ? L(`Views somadas (${redesTxt}) por horas depois de publicar. Tracejado: média dos vídeos anteriores.`, `Summed views (${redesTxt}) by hours after publishing. Dashed: previous videos' average.`) : L(`Views somadas (${redesTxt}) por horas depois de publicar.`, `Summed views (${redesTxt}) by hours after publishing.`)}</p>`;
+    graf = `<svg class="chart ultGraf" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L(`Views do ${ult.v.num} nas primeiras 48 horas comparadas com o normal do canal`, `${ult.v.num} views in the first 48 hours compared with the channel's normal`))}">${g}</svg>
+      <p class="cap">${num ? L(`Views somadas (${redesTxt}) por horas depois de publicar. Tracejado: o normal do canal (mediana dos ${refSet.length} vídeos anteriores).`, `Summed views (${redesTxt}) by hours after publishing. Dashed: the channel's normal (median of the ${refSet.length} previous videos).`) : L(`Views somadas (${redesTxt}) por horas depois de publicar.`, `Summed views (${redesTxt}) by hours after publishing.`)}</p>`;
   }
   return `<section class="card ultCard tom tomVideo"><h2>${tomIc("sobe")}${L("Último vídeo", "Latest video")}<span class="sp"></span><a class="lk-mais" href="#videos">${L("todos os números", "all numbers")} ${ic("seta")}</a></h2>
-    <div class="ultCab"><div class="comCapa">${capa(ult.v)}<div><p class="ultNome"><span class="ultNum">${esc(ult.v.num)}</span> ${esc(nomeV(ult.v))}</p><p class="muted small">${L("publicado há", "published")} ${idade(Date.now() - ult.pub)}${LANG === "pt" ? "" : " ago"}</p></div></div>${num ? `<div class="ultPct">${num}<span>${L("vs média", "vs average")}</span></div>` : ""}</div>
+    <div class="ultCab"><div class="comCapa">${capa(ult.v)}<div><p class="ultNome"><span class="ultNum">${esc(ult.v.num)}</span> ${esc(nomeV(ult.v))}</p><p class="muted small">${L("publicado há", "published")} ${idade(Date.now() - ult.pub)}${LANG === "pt" ? "" : " ago"}</p></div></div>${num ? `<div class="ultPct">${num}<span>${L("vs o normal", "vs normal")}</span></div>` : ""}</div>
     ${graf}<p class="ultFrase">${frase}</p></section>`;
 }
 
@@ -1211,13 +1543,15 @@ function abaProducao(recs) {
 let LINHAS = [];
 function render() {
   const rolagem = scrollY, abertos = [...document.querySelectorAll("details")].map((d) => d.open);
+  MEMO.clear();
   LINHAS = D.videos.map(linhaVideo);
+  PUBDESC = LINHAS.filter((l) => l.pub && l.pub <= Date.now()).sort((a, b) => b.pub - a.pub);
   const pub = LINHAS.filter((l) => (l.pub && l.pub <= Date.now()) || l.views != null).sort((a, b) => (b.pub || 0) - (a.pub || 0) || b.v.num.localeCompare(a.v.num));
   const { alertas, recs } = analisar(LINHAS);
   const COM = prepararComparacao(LINHAS).com;
   const comRet = D.videos.filter((v) => curva(v));
   if (!S.retVideo || !comRet.find((v) => v.num === S.retVideo)) S.retVideo = comRet[comRet.length - 1]?.num || null;
-  const corpo = { hoje: () => abaHoje(alertas), producao: () => abaProducao(recs), videos: () => (S.video && LINHAS.some((l) => l.v.num === S.video) ? abaDetalhe(S.video, COM) : abaResultados(pub, pub[0], COM, comRet)), analise: () => abaAnalise(alertas, recs) + metas(), guia: abaGuia }[S.aba]();
+  const corpo = { hoje: () => abaHoje(alertas), producao: () => abaProducao(recs), videos: () => (S.video && LINHAS.some((l) => l.v.num === S.video) ? abaDetalhe(S.video, COM) : abaResultados(pub, pub[0], COM, comRet)), analise: () => abaAnalise(alertas, recs), guia: abaGuia }[S.aba]();
   $("#app").innerHTML = `<div class="shell">${lateral()}<div class="principal">${cabecalho()}<main><p class="dica">${esc(DICA[S.aba][LANG === "pt" ? 0 : 1])}</p>${corpo}</main></div></div>`;
   const mesmaTela = S.telaAnt === location.hash; S.telaAnt = location.hash;
   if (mesmaTela) document.querySelectorAll("details").forEach((d, i) => { if (abertos[i]) d.open = true; });
@@ -1253,7 +1587,20 @@ function abrirVideo(num) {
 
 // ---------- eventos (delegados: valem para qualquer aba) ----------
 let tPer;
+// dica dos gráficos: qualquer elemento com data-tip mostra os números ao passar o mouse ou ao receber foco
+function dica(alvo, x, y) {
+  let tip = document.getElementById("tip");
+  if (!tip) { tip = document.createElement("div"); tip.id = "tip"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+  if (!alvo) { tip.hidden = true; return; }
+  tip.innerHTML = alvo.dataset.tip; tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x + 14)) + "px";
+  tip.style.top = Math.max(8, y - h - 12) + "px";
+}
 function ligar() {
+  document.addEventListener("pointermove", (e) => { const a = e.target.closest?.("[data-tip]"); if (a || document.getElementById("tip")?.hidden === false) dica(a, e.clientX, e.clientY); });
+  document.addEventListener("focusin", (e) => { const a = e.target.closest?.("[data-tip]"); if (a) { const r = a.getBoundingClientRect(); dica(a, r.left + r.width / 2, r.top); } else dica(null); });
+  addEventListener("scroll", () => dica(null), { passive: true });
   document.addEventListener("dblclick", (e) => { const tile = e.target.closest("[data-sel]"); if (tile) location.hash = "#video/" + tile.dataset.sel; });
   document.addEventListener("keydown", (e) => { if (e.target.closest?.("a")) return; const tile = (e.key === "Enter" || e.key === " ") && e.target.closest?.("[data-sel]"); if (tile) { e.preventDefault(); S.selVideo = tile.dataset.sel; render(); document.querySelector(`[data-sel="${tile.dataset.sel}"]`)?.focus(); } });
   document.addEventListener("click", (e) => {
@@ -1263,6 +1610,7 @@ function ligar() {
     const b = e.target.closest("button"); if (!b) return;
     const d = b.dataset;
     if (d.temaOp) { trocarTema(d.temaOp); return; }
+    if (d.pera) { S.perAna = d.pera; try { localStorage.setItem("periodoAnalise", d.pera); } catch (_) {} render(); document.querySelector(`[data-pera="${d.pera}"]`)?.focus(); return; }
     if (d.per) { S.periodo = d.per; try { localStorage.setItem("periodoHoje", d.per); } catch (_) {} render(); document.querySelector(`[data-per="${d.per}"]`)?.focus(); return; }
     if (d.lang) { if (d.lang !== LANG) { LANG = d.lang; try { localStorage.setItem("lang", LANG); } catch (_) {} document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en"; render(); document.querySelector(`[data-lang="${d.lang}"]`)?.focus(); } return; }
     if (b.id === "novo") abrirVideo(null);
@@ -1312,7 +1660,7 @@ function ligar() {
       if (!algum) return;
       gravar(async () => {
         let p = D.principal(num, rede);
-        if (!p) { p = { rede, post_id: `manual-${num}`, video_num: num }; const r = await sb.from("posts").upsert(p); if (r.error) return r; }
+        if (!p) { p = { rede, post_id: `manual-${num}`, video_num: num, publicado_em: D.vid[num]?.publicado_em || null }; const r = await sb.from("posts").upsert(p); if (r.error) return r; }
         linha.post_id = p.post_id;
         return sb.from("leituras").insert(linha);
       }, () => f.reset()); }
@@ -1342,13 +1690,18 @@ async function gravar(fn, depois, msg) {
 
 // ---------- atualização automática ----------
 let tAtual = null;
+let carregando = false, deNovo = false;
 async function atualizar(flash) {
+  // uma carga por vez: duas ao mesmo tempo somariam as mesmas leituras novas duas vezes
+  if (carregando) { deNovo = true; return; }
+  carregando = true;
   try {
     D = indexar(await carregar());
     if (document.activeElement?.closest("form") || $("#dlg")?.open) { cabecalhoDeNovo(); setTimeout(() => atualizar(), 30e3); return; } // não apagar o que ela está digitando
     render();
     if (flash) document.querySelectorAll(".card.novo, .live").forEach((el) => el.classList.add("flash"));
   } catch (e) { console.error(e); toast(L("Erro ao ler os dados: ", "Error loading data: ") + (e.message || e)); }
+  finally { carregando = false; if (deNovo) { deNovo = false; atualizar(flash); } }
 }
 function agendar() { clearTimeout(tAtual); tAtual = setTimeout(() => atualizar(true), 2500); }
 

@@ -565,6 +565,74 @@ dialog::backdrop{background:rgba(8,8,16,.6)}
   .barras{height:170px;gap:6px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Fase 5: Análise e Guia */
+.diaCard .perBar{margin:2px 0 10px}
+.anaDuo{align-items:start}
+.redeAviso{display:flex;gap:7px;align-items:flex-start;color:var(--warn)}
+.redeAviso .ic{width:15px;height:15px;flex:none;margin-top:2px}
+.redeAviso span{color:var(--muted)}
+.diaGraf .dParcial rect:not(.hit){opacity:.5}
+.diaGraf:hover .dParcial:hover rect:not(.hit){opacity:.75}
+.funcCab{margin-bottom:14px}
+.funcCab>p{margin:0 0 6px}
+.dRes{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:4px 0 8px}
+.dRes .big{font-size:32px}
+.dMelhor{display:grid;justify-items:end;gap:1px;padding:8px 12px;border-radius:var(--r2);background:color-mix(in oklab,var(--tc) 10%,var(--surface2))}
+.dMelhor b{font-family:var(--disp);font-size:17px;text-transform:capitalize}
+.diaGraf{width:100%;height:auto;display:block}
+.diaGraf .dCol{outline:none;cursor:default}
+.diaGraf .dCol rect:not(.hit){transition:opacity .15s}
+.diaGraf:hover .dCol rect:not(.hit){opacity:.45}
+.diaGraf .dCol:hover rect:not(.hit),.diaGraf .dCol:focus-visible rect:not(.hit){opacity:1}
+.diaGraf .dCol:focus-visible .hit{fill:color-mix(in oklab,var(--text) 8%,transparent)}
+.dLeg{display:flex;flex-wrap:wrap;gap:6px 28px}
+.dLeg li{display:flex;gap:8px;align-items:center}
+#tip{position:fixed;z-index:50;pointer-events:none;display:grid;gap:3px;min-width:150px;padding:9px 11px;border-radius:var(--r2);background:var(--surface2);border:1px solid var(--line);color:var(--text);font-size:13px}
+#tip[hidden]{display:none}
+#tip span{display:flex;align-items:center;gap:7px;color:var(--muted)}
+#tip span b{margin-left:auto;color:var(--text)}
+#tip i{width:9px;height:9px;border-radius:2px;flex:none}
+.evid li{padding-top:13px;padding-bottom:13px}
+.eTit{margin:0;color:var(--text)}
+.eBars{display:grid;gap:5px;margin:8px 0 4px}
+.eBar{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr) 132px;gap:10px;align-items:center;font-size:13px}
+.eRot{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eTrilho{height:9px;background:var(--trilho);border-radius:5px;overflow:hidden}
+.eTrilho i{display:block;height:100%;border-radius:5px;background:var(--s3)}
+.eEste .eTrilho i{background:var(--tc,var(--accent))}
+.eEste .eRot{color:var(--text);font-weight:600}
+.eVal{font-weight:700;text-align:right;min-width:64px}
+.rLista{display:grid;gap:10px;margin:10px 0}
+.rVid{padding:10px 12px;border-radius:var(--r2);background:var(--surface2);border:1px solid var(--line);display:grid;gap:7px}
+.rCab{display:flex;gap:10px;align-items:center}
+.rCab>div{display:grid;min-width:0}
+.rCab b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rRede{display:grid;grid-template-columns:20px minmax(0,1fr) 46px 96px;gap:8px;align-items:center;font-size:13px}
+.rRede .icr{width:18px;height:18px}
+.rSem{grid-column:2 / 5}
+.rTrilho{position:relative;height:8px;background:var(--trilho);border-radius:4px}
+.rTrilho i{display:block;height:100%;border-radius:4px}
+.rUm{position:absolute;left:33.33%;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--text);opacity:.7}
+.rX{text-align:right}
+.rRede .st{font-size:12px}
+.refTab td{vertical-align:middle}
+.refSeu{white-space:nowrap}
+.refSeu .st{font-size:12px;margin-left:4px}
+@media (max-width:640px){
+  .dRes .big{font-size:28px}
+  .diaGraf text{font-size:22px}
+  .eBar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"rot val" "tri tri";gap:3px 10px}
+  .eRot{grid-area:rot}.eVal{grid-area:val}.eTrilho{grid-area:tri}
+  .rRede{grid-template-columns:20px minmax(0,1fr) 42px auto}
+  table.refTab thead{display:none}
+  table.refTab tr{display:grid;grid-template-columns:auto auto auto;gap:3px 14px;padding:10px 0;border-bottom:1px solid var(--line)}
+  table.refTab td{border:0;padding:0}
+  table.refTab td:nth-child(1),table.refTab td:nth-child(2){grid-column:1 / 4}
+  table.refTab td:nth-child(2){font-weight:600}
+  table.refTab td:nth-child(n+3)::before{content:attr(data-lab) ": ";color:var(--muted);font-size:12px;font-weight:400}
+  table.refTab td.refSeu{white-space:normal}
+}
 </style>
 </head>
 <body>
