@@ -575,13 +575,15 @@ function seguidores(rede) {
 
 
 function semana() {
-  const hj = hojeISO(); let s = "";
+  const hj = hojeISO(); let s = "", vazios = 0;
   for (let k = 0; k < 7; k++) {
     const d = addDia(hj, k), vs = D.videos.filter((x) => x.data === d);
-    s += `<div class="dia${k === 0 ? " hj" : ""}"><span class="d">${esc(fDia(d, { weekday: "short", day: "2-digit" }))}</span>
-      <span class="c">${vs.length ? vs.map((v) => esc(nomeV(v))).join("<br>") : `<span class="muted">${L("sem vídeo", "no video")}</span>`}</span>${vs.length ? chip(vs[0].status) : ""}</div>`;
+    if (!vs.length) vazios++;
+    s += `<li class="diaC${k === 0 ? " hj" : ""}${vs.length ? "" : " vazio"}"><span class="dSem">${k === 0 ? L("hoje", "today") : esc(fDia(d, { weekday: "short" }).replace(".", ""))}</span><b class="dNum">${esc(fDia(d, { day: "2-digit" }))}</b>
+      ${vs.length ? `${vs.map((v) => `<span class="dVid">${esc(nomeV(v))}</span>`).join("")}${chip(vs[0].status)}` : `<span class="dVid muted">${L("sem vídeo", "no video")}</span>`}</li>`;
   }
-  return `<section class="tom tomAgenda"><h2>${tomIc("agenda")}${L("Esta semana", "This week")}</h2><div class="semana">${s}</div></section>`;
+  const aviso = vazios ? `<span class="sp"></span><span class="st" style="--c:var(--warn)">${vazios === 1 ? L("1 dia sem vídeo", "1 day without a video") : L(`${vazios} dias sem vídeo`, `${vazios} days without a video`)}</span>` : "";
+  return `<section class="tom tomAgenda"><h2>${tomIc("agenda")}${L("Esta semana", "This week")}${aviso}</h2><ol class="semana">${s}</ol></section>`;
 }
 
 function metas() {
@@ -604,9 +606,9 @@ function abaAgenda() {
   const prox = D.videos.filter((v) => v.status !== "publicado").sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.num.localeCompare(b.num));
   const pub = D.videos.filter((v) => v.status === "publicado").sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.num.localeCompare(a.num));
   const tab = (xs) => xs.length ? `<div class="scroll"><table class="agenda"><thead><tr><th>${L("Data", "Date")}</th><th>Nº</th><th>${L("Vídeo", "Video")}</th><th>Status</th><th>Links</th><th></th></tr></thead><tbody>${xs.map(linha).join("")}</tbody></table></div>` : `<p class="muted">—</p>`;
-  return `<section class="tom tomAgenda"><h2>${tomIc("agenda")}${L("Próximos", "Upcoming")}<span class="sp"></span><button class="prim" id="novo">${ic("mais")} ${L("Novo vídeo", "New video")}</button></h2>${tab(prox)}
-    <p class="muted small">${L("Postagem todo dia às 12h. Hoje é", "Posting every day at 12:00. Today is")} ${esc(fDia(hj, { weekday: "long", day: "2-digit", month: "2-digit" }))}.</p></section>
-    <section class="tom tomAgenda"><h2>${tomIc("check")}${L("Publicados", "Published")}</h2>${tab(pub)}</section>`;
+  return `<section class="tom tomAgenda"><h2>${tomIc("producao")}${L("Fila de vídeos", "Video queue")} <span class="muted small">${L(`${prox.length} a publicar`, `${prox.length} to publish`)}</span><span class="sp"></span><button class="prim" id="novo">${ic("mais")} ${L("Novo vídeo", "New video")}</button></h2>${tab(prox)}
+    <p class="muted small">${L("Postagem todo dia às 12h. Hoje é", "Posting every day at 12:00. Today is")} ${esc(fDia(hj, { weekday: "long", day: "2-digit", month: "2-digit" }))}.</p>
+    <details class="publi"><summary>${ic("check")} ${L(`Publicados (${pub.length})`, `Published (${pub.length})`)}<span class="muted small">${L("os números de cada um ficam na aba Vídeos", "each one's numbers are in the Videos tab")}</span></summary>${tab(pub)}</details></section>`;
 }
 
 function abaResultados(pub, novo, COM, comRet) {
@@ -640,11 +642,11 @@ function abaAnalise(alertas, recs) {
 function abaIdeias() {
   const ls = D.ideias.filter((i) => i.status !== "usada").sort((a, b) => (b.prioridade || 0) - (a.prioridade || 0) || (a.criada || "").localeCompare(b.criada || ""));
   const usadas = D.ideias.filter((i) => i.status === "usada").length;
-  return `<section class="tom tomIdeia"><h2>${tomIc("mais")}${L("Nova ideia", "New idea")}</h2><form class="form" id="fi">
+  return `<section class="tom tomIdeia"><h2>${tomIc("ideias")}${L("Ideias", "Ideas")} <span class="muted small">${L(`${ls.length} na fila`, `${ls.length} queued`)}</span>${usadas ? `<span class="sp"></span><span class="muted small">${usadas} ${L("já usadas", "used")}</span>` : ""}</h2>
+    <form class="form ideiaNova" id="fi">
       <label class="w2">${L("Caso", "Story")}<input name="caso" required placeholder="${L("Ex.: O sumiço do voo MH370", "E.g.: MH370")}"></label>
       <label class="w2">${L("Por que pode viralizar", "Why it could go viral")}<input name="porque" placeholder="${L("Ex.: mistério sem solução, muito buscado", "E.g.: unsolved, highly searched")}"></label>
-      <button class="prim">${L("Adicionar", "Add")}</button></form></section>
-    <section class="tom tomIdeia"><h2>${tomIc("ideias")}${L("Fila", "Queue")} (${ls.length})${usadas ? `<span class="sp"></span><span class="muted small">${usadas} ${L("já usadas", "used")}</span>` : ""}</h2>
+      <button class="prim">${ic("mais")} ${L("Adicionar", "Add")}</button></form>
       ${ls.length ? `<div class="lista">${ls.map((i, k) => `<div class="ideia"><span class="pos">${k + 1}</span>
         <div><b>${esc(i.caso)}</b>${i.status === "escolhida" ? ` <span class="st" style="--c:var(--good)">${L("vai entrar", "chosen")}</span>` : ""}${i.porque ? `<div class="muted small">${esc(i.porque)}</div>` : ""}</div>
         <div class="acoes"><button class="mini" data-up="${esc(i.id)}" aria-label="${L("Subir", "Up")}">${ic("cima")}</button><button class="mini" data-dn="${esc(i.id)}" aria-label="${L("Descer", "Down")}">${ic("baixo")}</button>
@@ -844,7 +846,7 @@ function heroVideo() {
   if (!f) return `<section class="card hero tom tomVideo"><h2>${tomIc("videos")}${L("Próximo vídeo", "Next video")}</h2><p class="hero-t">${L("Nada na fila", "Nothing queued")}</p>
     <p class="muted">${L("Adicione um vídeo ou escolha um caso nas ideias, mais abaixo.", "Add a video or pick a story from the ideas below.")}</p></section>`;
   const i = PIPE.indexOf(f.status === "ajuste" ? "aguardando" : f.status);
-  const pipe = PIPE.map((p, k) => `<li class="${f.status === "ajuste" && k === i ? "erro" : k < i ? "ok" : k === i ? "now" : ""}">${k < i ? ic("check") : k === i ? "<i></i>" : ""}${esc(stNome(p))}</li>`).join("");
+  const pipe = PIPE.map((p, k) => `<li class="${f.status === "ajuste" && k === i ? "erro" : k < i ? "ok" : k === i ? "now" : ""}"><span>${k < i ? ic("check") : ""}${esc(stNome(p))}</span></li>`).join("");
   let ac;
   if (f.status === "aguardando") ac = `<div class="decide"><button class="prim grande" data-ap="${esc(f.num)}">${ic("check")} ${L("Aprovar e agendar às", "Approve and schedule at")} ${esc(f.hora || "12:00")}</button></div>
     <form id="faj" class="ajuste"><label>${L("Ou peça um ajuste", "Or ask for a change")}<textarea name="txt" rows="2" placeholder="${L("Ex.: a voz correu no começo; troca o gancho", "E.g.: voice too fast at the start")}"></textarea></label>
@@ -856,7 +858,7 @@ function heroVideo() {
   return `<section class="card hero${f.status === "aguardando" ? " pede-voce" : ""} tom tomVideo"><h2>${tomIc("videos")}${L("Próximo vídeo", "Next video")}<span class="sp"></span>${chip(f.status)}</h2>
     <p class="hero-t">${esc(nomeV(f))}</p>
     <p class="hero-m">${ic("relogio")} Nº ${esc(f.num)} · ${esc(fDia(f.data, { weekday: "long", day: "2-digit", month: "2-digit" }))} ${L("às", "at")} ${esc(f.hora || "12:00")}${f.duracao_s ? ` · ${fmt(f.duracao_s)} s` : ""}</p>
-    ${f.gancho ? `<blockquote class="gancho">${esc(f.gancho)}</blockquote>` : ""}<ol class="pipe">${pipe}</ol>${ac}</section>`;
+    ${f.gancho ? `<blockquote class="gancho">${esc(f.gancho)}</blockquote>` : ""}<ol class="pipe" aria-label="${L("Etapas", "Steps")}">${pipe}</ol><p class="pipeTxt">${L(`Etapa ${i + 1} de ${PIPE.length}: ${esc(stNome(f.status))}`, `Step ${i + 1} of ${PIPE.length}: ${esc(stNome(f.status))}`)}</p>${ac}</section>`;
 }
 
 // ---------- aba Hoje: resumo + o que precisa dela + redes e gráficos ----------
