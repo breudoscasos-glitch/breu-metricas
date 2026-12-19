@@ -187,8 +187,8 @@ function analisar(linhas) {
       const outros = media(vals);
       if (vals.length < 2 || outros < 20) continue;
       const razao = x.m.views / outros;
-      if (razao >= 2 && x.m.views >= 200) alertas.push({ c: "hot", txt: `${l.v.num} · ${NOME[rede]} ${t("hot").replace("{x}", fmt(razao, 1))}` });
-      else if (razao <= 0.5) alertas.push({ c: "cold", txt: `${l.v.num} · ${NOME[rede]} ${t("cold").replace("{x}", fmt(razao, 1))}` });
+      if (razao >= 2 && x.m.views >= 200) alertas.push({ c: "hot", num: l.v.num, rede, razao, txt: `${l.v.num} · ${NOME[rede]} ${t("hot").replace("{x}", fmt(razao, 1))}` });
+      else if (razao <= 0.5) alertas.push({ c: "cold", num: l.v.num, rede, razao, txt: `${l.v.num} · ${NOME[rede]} ${t("cold").replace("{x}", fmt(razao, 1))}` });
     }
   }
   if (pub.length < 2) return { alertas, recs };
@@ -344,26 +344,66 @@ function porVariavel(com) {
 }
 
 function secaoFunciona(linhas) {
-  const { com, ic, comuns } = prepararComparacao(linhas);
+  const { com, ic: horas, comuns } = prepararComparacao(linhas);
   const redesTxt = comuns.map((r) => NOME[r]).join(" + ");
   if (com.length < 2) return `<section><h2>${t("works")}</h2><p class="muted">${t("norecs")}</p></section>`;
   const vars = porVariavel(com);
-  // resumo: o melhor vídeo vs os últimos, e o que mudou entre eles
+  const nomeVar = (V) => (LANG === "pt" ? V.pt : V.en);
+
+  // 1. o melhor vídeo até agora e o que ele tem de diferente dos últimos
   const melhor = com.reduce((a, b) => (b.vComum > a.vComum ? b : a));
   const ultimos = [...com].sort((a, b) => b.pub - a.pub).filter((l) => l !== melhor).slice(0, 2);
   const mu = media(ultimos.map((l) => l.vComum));
   const pct = mu != null ? Math.round((1 - mu / melhor.vComum) * 100) : null;
-  const difs = VARS.map((V) => { const a = V.g(melhor), bs = [...new Set(ultimos.map((l) => V.g(l)))].filter((x) => x != null); return a != null && bs.length && !bs.includes(a) ? `<li><b>${LANG === "pt" ? V.pt : V.en}:</b> ${melhor.v.num} = ${esc(a)} · ${ultimos.map((l) => l.v.num).join("/")} = ${esc(bs.join(", "))}</li>` : ""; }).join("");
-  const resumo = LANG === "pt"
-    ? `<p><b>${melhor.v.num} · ${esc(melhor.v.titulo)}</b> é o melhor até agora: ${fmt(melhor.vComum)} views nas primeiras ${ic} h (${redesTxt}).${ultimos.length && pct > 0 ? ` Os últimos (${ultimos.map((l) => l.v.num).join(", ")}) estão <b class="down">${pct}% abaixo</b> dele na mesma idade.` : ""}</p>`
-    : `<p><b>${melhor.v.num} · ${esc(melhor.v.titulo)}</b> is the best so far: ${fmt(melhor.vComum)} views in the first ${ic} h (${redesTxt}).${ultimos.length && pct > 0 ? ` The latest (${ultimos.map((l) => l.v.num).join(", ")}) are <b class="down">${pct}% lower</b> at the same age.` : ""}</p>`;
-  const max = Math.max(...vars.flatMap((v) => v.gs.map((g) => g.views)), 1);
-  const blocos = vars.map((v) => `<div class="var"><div class="vh"><b>${esc(v.nome)}</b>${v.razao ? ` <span class="muted">· ${t("best_is")}: ${esc(v.gs[0].nome)} (${vezes(v.razao)})</span>` : ""}${v.poucos ? ` <span class="tag">${t("few")}</span>` : ""}${v.igual ? ` <span class="tag" title="${LANG === "pt" ? "mesmos vídeos nos mesmos grupos: o efeito não dá para separar" : "same videos in the same groups: effects can't be separated"}">= ${esc(v.igual)}</span>` : ""}</div>
-    ${v.gs.map((g, i) => `<div class="gr"><span class="gl">${esc(g.nome)} <span class="muted">(${g.nums.join(", ")})</span></span><span class="gb"><i style="width:${Math.max(2, (g.views / max) * 100)}%;background:${i === 0 ? "var(--accent)" : "var(--s2)"}"></i></span><span class="gv num">${fmt(g.views)}</span><span class="gv num muted">${g.ret != null ? fmt(g.ret, 0) + "%" : "—"}</span></div>`).join("")}</div>`).join("");
-  return `<section><h2>${t("works")}</h2>
-    <div class="duo"><div><h3>${t("summary")}</h3>${resumo}${difs ? `<p class="muted" style="margin-bottom:4px">${t("diff_title")}:</p><ul class="difs">${difs}</ul>` : ""}</div>
-    <div class="muted" style="font-size:13px">${LANG === "pt" ? `Compara todos os vídeos <b>na mesma idade</b> (${ic} h depois de publicar), para o vídeo novo não perder só por ser novo. Quando falta leitura naquela hora exata, estima pela curva típica de Shorts (até o robô juntar leituras de 15 em 15 min). Barra = views somadas das redes que todos os vídeos têm (${redesTxt}); % = retenção média (YouTube/Instagram). Com poucos vídeos por grupo, trate como pista para testar, não como regra. Preencha tema, estrutura e nota do gancho em Variáveis de produção.` : `Compares every video <b>at the same age</b> (${ic} h after publishing), so a new video isn't penalised for being new. Bar = views summed over the networks every video has (${redesTxt}); % = average retention (YouTube/Instagram). With few videos per group, treat it as a hint to test, not a rule.`}</div></div>
-    <div class="vars">${blocos}</div></section>`;
+  const numsU = ultimos.map((l) => l.v.num).join(L(" e ", " and "));
+  const difs = VARS.map((V) => { const a = V.g(melhor), bs = [...new Set(ultimos.map((l) => V.g(l)))].filter((x) => x != null); return a != null && bs.length && !bs.includes(a) ? [nomeVar(V), a, bs.join(", ")] : null; }).filter(Boolean);
+  const cardMelhor = `<section class="card melhorCard tom tomVideo">
+    <div class="melhorCab"><div><h2>${tomIc("check")}${L("Melhor vídeo até agora", "Best video so far")}</h2>
+      <p class="melhorNome"><span class="ultNum">${esc(melhor.v.num)}</span> ${esc(nomeV(melhor.v))}</p>
+      <p class="muted">${L(`${fmt(melhor.vComum)} views nas primeiras ${horas} h`, `${fmt(melhor.vComum)} views in the first ${horas} h`)} <span class="small">(${redesTxt})</span></p></div>
+      ${ultimos.length && pct > 0 ? `<div class="ultPct"><b class="down">−${pct}%</b><span>${L(`${numsU} na mesma idade`, `${numsU} at the same age`)}</span></div>` : ""}</div>
+    ${difs.length ? `<h3 class="mt">${L(`O que o ${melhor.v.num} tem de diferente dos últimos`, `What ${melhor.v.num} does differently from the latest`)}</h3>
+      <div class="scroll"><table class="difTab"><thead><tr><th>${L("Característica", "Feature")}</th><th>${esc(melhor.v.num)}</th><th>${esc(numsU)}</th></tr></thead>
+      <tbody>${difs.map(([n, a, b]) => `<tr><td>${esc(n)}</td><td class="forte">${esc(a)}</td><td class="muted">${esc(b)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  </section>`;
+
+  // 2. pistas: características que dividem os vídeos do MESMO jeito viram um cartão só
+  const grupos = [];
+  for (const v of vars) {
+    const g = grupos.find((x) => x.particao === v.particao);
+    if (g) g.vars.push(v); else grupos.push({ particao: v.particao, vars: [v], gs: v.gs, razao: v.razao });
+  }
+  grupos.sort((a, b) => (b.razao || 0) - (a.razao || 0));
+  const maxV = Math.max(...grupos.flatMap((g) => g.gs.map((x) => x.views)), 1);
+  const forca = (g) => { const ns = g.gs.map((x) => x.n); const tot = ns.reduce((a, b) => a + b, 0);
+    return Math.min(...ns) >= 3 ? L(`${tot} vídeos, pista razoável`, `${tot} videos, reasonable hint`) : L(`só ${tot} vídeos: trate como pista para testar`, `only ${tot} videos: treat as a hint to test`); };
+  const cartao = (g, i) => {
+    const v = g.vars[0], top = g.gs[0], resto = g.gs.slice(1);
+    const titulo = g.vars.map((x) => nomeVar(x.V)).join(", ");
+    // frase principal em português simples
+    let frase;
+    if (!g.razao || g.razao < 1.15) frase = L("Sem diferença clara entre os grupos.", "No clear difference between the groups.");
+    else if (resto.length === 1) frase = L(`<b>${esc(top.nome)}</b> teve <b>${vezes(g.razao)}</b> as views de <b>${esc(resto[0].nome)}</b> na mesma idade.`, `<b>${esc(top.nome)}</b> got <b>${vezes(g.razao)}</b> the views of <b>${esc(resto[0].nome)}</b> at the same age.`);
+    else frase = L(`<b>${esc(top.nome)}</b> foi o melhor: <b>${vezes(g.razao)}</b> a média dos outros grupos na mesma idade.`, `<b>${esc(top.nome)}</b> did best: <b>${vezes(g.razao)}</b> the other groups' average at the same age.`);
+    const barras = g.gs.map((x, k) => `<div class="pBar${k === 0 && g.razao >= 1.15 ? " top" : ""}">
+        <span class="pRot">${esc(x.nome)} <span class="muted">${x.nums.join(", ")}</span></span>
+        <span class="pTrilho"><i style="width:${Math.max(2, (x.views / maxV) * 100).toFixed(1)}%"></i></span>
+        <span class="pVal"><b class="num">${fmt(x.views)}</b> <span class="muted">${L("views", "views")}</span>${x.ret != null ? `<span class="muted"> · ${fmt(x.ret, 0)}% ${L("assistido", "watched")}</span>` : ""}</span></div>`).join("");
+    const juntas = g.vars.length > 1 ? `<p class="pNota">${ic("corrente")} ${L(`Essas ${g.vars.length} características separam os vídeos exatamente do mesmo jeito. Não dá para saber qual delas fez a diferença: para descobrir, mude só uma por vez.`, `These ${g.vars.length} features split the videos exactly the same way, so we can't tell which one made the difference. Change one at a time to find out.`)}</p>` : "";
+    return `<article class="pista${i < 2 && g.razao >= 1.5 ? " forte" : ""}"><h3>${esc(titulo)}</h3><p class="pFrase">${frase}</p>${barras}${juntas}<p class="pForca">${forca(g)}</p></article>`;
+  };
+  const N = grupos.length <= 6 ? grupos.length : 4, principais = grupos.slice(0, N), outras = grupos.slice(N);
+  const comoLer = `<details class="comoLer"><summary>${ic("guia")} ${L("Como ler esta comparação", "How to read this comparison")}</summary>
+    <p>${LANG === "pt" ? `Cada vídeo é comparado <b>na mesma idade</b>: ${horas} h depois de publicar. Assim o vídeo novo não perde só por ser novo. Quando falta leitura naquela hora exata, a conta estima pela curva típica de Shorts.` : `Every video is compared <b>at the same age</b>: ${horas} h after publishing, so a new video isn't penalised for being new. When a reading at that exact hour is missing, it's estimated from the typical Shorts curve.`}</p>
+    <p>${LANG === "pt" ? `Cada cartão separa os vídeos por uma característica (por exemplo, com ou sem flash-forward) e mostra a média de views de cada grupo, somando ${redesTxt}, que são as redes que todos os vídeos têm. O "% assistido" é a retenção média no YouTube e no Instagram.` : `Each card splits the videos by one feature (e.g. with or without flash-forward) and shows each group's average views, summing ${redesTxt}, the networks every video has. "% watched" is the average YouTube and Instagram retention.`}</p>
+    <p>${L("Com poucos vídeos por grupo, trate o resultado como pista para testar, não como regra. Tema, estrutura e nota do gancho são preenchidos em Variáveis de produção, logo abaixo.", "With few videos per group, treat results as hints to test, not rules. Theme, structure and hook score are filled in under Production variables, below.")}</p></details>`;
+  return `<div class="funciona">
+    <div class="g-2">${cardMelhor}
+      <section class="card tom tomAnalise"><h2>${tomIc("analise")}${L("O que funciona", "What works")}</h2>
+        <p class="muted">${L(`Os vídeos agrupados por característica, do que mais fez diferença para o que menos fez. Comparação feita ${horas} h depois de publicar.`, `Videos grouped by feature, from what made the most difference to the least. Compared ${horas} h after publishing.`)}</p>${comoLer}</section></div>
+    <div class="pistas">${principais.map(cartao).join("")}</div>
+    ${outras.length ? `<details class="maisPistas"><summary>${L(`Ver mais ${outras.length} comparações`, `See ${outras.length} more comparisons`)}</summary><div class="pistas">${outras.map((g, i) => cartao(g, i + N)).join("")}</div></details>` : ""}
+  </div>`;
 }
 
 // pontos fortes e fracos de cada vídeo, comparando com a mediana dos outros
@@ -488,7 +528,7 @@ function ranking(linhas) {
   };
   const cols = [["v24", t("v24")], ["views", t("views")], ["ret", t("ret") + " %"], ["compart", t("compart")], ["coment", t("coment")], ["salvos", t("salvos")]];
   const rows = linhas.filter((l) => l.views != null).sort((a, b) => (val(b, S.rankOrd) ?? -1) - (val(a, S.rankOrd) ?? -1));
-  return `<section><h2>${t("ranking")}<span class="sp"></span>
+  return `<section class="tom tomVideo"><h2>${tomIc("resultados")}${t("ranking")}<span class="sp"></span>
       <select id="rankRede"><option value="todas">${t("all")}</option>${REDES.map((r) => `<option value="${r}" ${S.rankRede === r ? "selected" : ""}>${NOME[r]}</option>`).join("")}</select></h2>
     <div style="overflow-x:auto"><table><thead><tr><th>#</th><th>${t("video")}</th><th>${t("format")}</th>${cols.map(([k, n]) => `<th class="n ${S.rankOrd === k ? "on" : ""}" data-k="${k}">${n}${S.rankOrd === k ? " ↓" : ""}</th>`).join("")}</tr></thead>
     <tbody>${rows.map((l, i) => `<tr><td>${i + 1}</td><td>${l.v.num} · ${esc(l.v.titulo.slice(0, 48))}</td><td>${l.v.formato === "fabula" ? t("fable") : t("real")}</td>${cols.map(([k]) => `<td class="n">${k === "ret" ? (val(l, k) != null ? fmt(val(l, k), 0) + "%" : "—") : fmt(val(l, k))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
@@ -511,13 +551,14 @@ const linkHtml = (v) => {
   const xs = REDES.map((r) => { const u = l[r]; if (!u) return ""; return /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${redeN(r)}</a>` : `<span class="muted" title="${esc(u)}">${redeN(r)} ✓</span>`; }).filter(Boolean);
   return xs.length ? `<span class="acoes" style="gap:4px 14px">${xs.join("")}</span>` : `<span class="muted">—</span>`;
 };
-const ABAS = [["hoje", "Hoje", "Today"], ["agenda", "Agenda", "Schedule"], ["resultados", "Resultados", "Results"], ["analise", "O que funciona", "What works"], ["ideias", "Ideias", "Ideas"], ["guia", "Guia", "Guide"]];
+const ABAS = [["hoje", "Hoje", "Today"], ["producao", "Produção", "Production"], ["videos", "Vídeos", "Videos"], ["analise", "Análise", "Analysis"], ["guia", "Guia", "Guide"]];
+// endereços antigos continuam funcionando (favoritos, links de mensagens)
+const ABA_ANTIGA = { agenda: "producao", ideias: "producao", resultados: "videos" };
 const DICA = {
-  hoje: ["O que precisa de você agora: o próximo vídeo, a semana e como as redes estão.", "What needs you now: the next video, the week and how the networks are doing."],
-  agenda: ["Todos os vídeos, do próximo ao mais antigo. Mude o status aqui; as tarefas do Claude leem esta lista.", "Every video. Change the status here; Claude's tasks read this list."],
-  resultados: ["Os números de cada vídeo, atualizados sozinhos a cada 15 minutos.", "Each video's numbers, updated every 15 minutes."],
-  analise: ["O que deu certo e o que deu errado, comparando os vídeos na mesma idade.", "What worked and what didn't, comparing videos at the same age."],
-  ideias: ["Casos para os próximos vídeos. Os de cima entram primeiro.", "Stories for upcoming videos. Top ones go first."],
+  hoje: ["O dia em poucos segundos: o que está acontecendo, o que precisa de você e como as redes estão.", "The day at a glance: what's happening, what needs you and how the networks are doing."],
+  producao: ["O próximo vídeo para aprovar, a semana, a fila de vídeos e as ideias. Mude o status aqui; as tarefas do Claude leem esta lista.", "The next video to approve, the week, the video queue and ideas. Change the status here; Claude's tasks read this list."],
+  videos: ["Os números de cada vídeo, atualizados sozinhos a cada 15 minutos.", "Each video's numbers, updated every 15 minutes."],
+  analise: ["O que deu certo e o que deu errado, comparando os vídeos na mesma idade, e o caminho até a monetização.", "What worked and what didn't, comparing videos at the same age, and the road to monetization."],
   guia: ["O que cada número quer dizer, as metas e o que já aprendemos.", "What each number means, the targets and what we've learned."],
 };
 
@@ -540,7 +581,7 @@ function semana() {
     s += `<div class="dia${k === 0 ? " hj" : ""}"><span class="d">${esc(fDia(d, { weekday: "short", day: "2-digit" }))}</span>
       <span class="c">${vs.length ? vs.map((v) => esc(nomeV(v))).join("<br>") : `<span class="muted">${L("sem vídeo", "no video")}</span>`}</span>${vs.length ? chip(vs[0].status) : ""}</div>`;
   }
-  return `<section><h2>${L("Esta semana", "This week")}</h2><div class="semana">${s}</div></section>`;
+  return `<section class="tom tomAgenda"><h2>${tomIc("agenda")}${L("Esta semana", "This week")}</h2><div class="semana">${s}</div></section>`;
 }
 
 function metas() {
@@ -551,7 +592,7 @@ function metas() {
   return `<section><h2>${L("Rumo à monetização", "Road to monetization")}</h2><div class="kpis">${ls.map(([r, prog, xs]) =>
     `<div class="kpi" style="--c:${COR[r]}"><div class="lab">${iconeRede(r)}<span><b style="color:var(--text);font-weight:600">${NOME[r]}</b> ${esc(prog)}</span></div>${xs.map(([a, b, txt]) =>
       `<div class="meta-l"><b>${fmt(a)}</b> <span class="muted">${L("de", "of")} ${fmt(b)} ${esc(txt)}</span></div><div class="barra"><i style="width:${Math.min(100, ((+a || 0) / b) * 100).toFixed(1)}%"></i></div>`).join("")}</div>`).join("")}</div>
-    <p class="muted small">${L("Views em 30/90 dias: anote na aba Resultados → Lançar números.", "30/90-day views: enter them in Results → Enter numbers.")}</p></section>`;
+    <p class="muted small">${L("As views de 30 e 90 dias são calculadas pelo robô a cada coleta.", "30- and 90-day views are calculated by the collector on every run.")}</p></section>`;
 }
 
 
@@ -563,17 +604,16 @@ function abaAgenda() {
   const prox = D.videos.filter((v) => v.status !== "publicado").sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.num.localeCompare(b.num));
   const pub = D.videos.filter((v) => v.status === "publicado").sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.num.localeCompare(a.num));
   const tab = (xs) => xs.length ? `<div class="scroll"><table class="agenda"><thead><tr><th>${L("Data", "Date")}</th><th>Nº</th><th>${L("Vídeo", "Video")}</th><th>Status</th><th>Links</th><th></th></tr></thead><tbody>${xs.map(linha).join("")}</tbody></table></div>` : `<p class="muted">—</p>`;
-  return `<section><h2>${L("Próximos", "Upcoming")}<span class="sp"></span><button class="prim" id="novo">${ic("mais")} ${L("Novo vídeo", "New video")}</button></h2>${tab(prox)}
+  return `<section class="tom tomAgenda"><h2>${tomIc("agenda")}${L("Próximos", "Upcoming")}<span class="sp"></span><button class="prim" id="novo">${ic("mais")} ${L("Novo vídeo", "New video")}</button></h2>${tab(prox)}
     <p class="muted small">${L("Postagem todo dia às 12h. Hoje é", "Posting every day at 12:00. Today is")} ${esc(fDia(hj, { weekday: "long", day: "2-digit", month: "2-digit" }))}.</p></section>
-    <section><h2>${L("Publicados", "Published")}</h2>${tab(pub)}</section>`;
+    <section class="tom tomAgenda"><h2>${tomIc("check")}${L("Publicados", "Published")}</h2>${tab(pub)}</section>`;
 }
 
 function abaResultados(pub, novo, COM, comRet) {
-  return `${kpis(LINHAS)}
-    <section><h2>${t("videos")}</h2><div class="vids">${pub.map((l) => cardVideo(l, l === novo, COM)).join("") || `<p class="muted">${t("nodata")}</p>`}</div></section>
+  return `<section class="tom tomVideo"><h2>${tomIc("videos")}${t("videos")}</h2><div class="vids">${pub.map((l) => cardVideo(l, l === novo, COM)).join("") || `<p class="muted">${t("nodata")}</p>`}</div></section>
     <div class="duo">
-      <section><h2>${t("growth")}<span class="sp"></span><select id="growRede">${REDES.map((r) => `<option value="${r}" ${S.growRede === r ? "selected" : ""}>${NOME[r]}</option>`).join("")}</select></h2>${grafCrescimento(pub, S.growRede)}</section>
-      <section><h2>${t("retention")}<span class="sp"></span>${comRet.length ? `<select id="retV">${comRet.map((v) => `<option value="${v.num}" ${S.retVideo === v.num ? "selected" : ""}>${v.num}</option>`).join("")}</select>` : ""}</h2>${grafRetencao(D.vid[S.retVideo])}</section>
+      <section class="tom tomAnalise"><h2>${tomIc("sobe")}${t("growth")}<span class="sp"></span><select id="growRede">${REDES.map((r) => `<option value="${r}" ${S.growRede === r ? "selected" : ""}>${NOME[r]}</option>`).join("")}</select></h2>${grafCrescimento(pub, S.growRede)}</section>
+      <section class="tom tomAnalise"><h2>${tomIc("relogio")}${t("retention")}<span class="sp"></span>${comRet.length ? `<select id="retV">${comRet.map((v) => `<option value="${v.num}" ${S.retVideo === v.num ? "selected" : ""}>${v.num}</option>`).join("")}</select>` : ""}</h2>${grafRetencao(D.vid[S.retVideo])}</section>
     </div>
     ${ranking(LINHAS)}
     ${ferramentas()}`;
@@ -582,8 +622,8 @@ function abaResultados(pub, novo, COM, comRet) {
 function abaAnalise(alertas, recs) {
   const opV = D.videos.map((v) => `<option value="${v.num}">${v.num} · ${esc(nomeV(v).slice(0, 40))}</option>`).join("");
   return `<div class="duo">
-      <section><h2>${t("recs")}</h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
-      <section><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic(a.c === "hot" ? "sobe" : a.c === "cold" ? "desce" : "alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="muted">—</p>`}</section>
+      <section class="tom tomAnalise"><h2>${tomIc("analise")}${t("recs")}</h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
+      <section class="tom tomVideo"><h2>${tomIc("alerta")}${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic(a.c === "hot" ? "sobe" : a.c === "cold" ? "desce" : "alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="muted">—</p>`}</section>
     </div>
     ${secaoFunciona(LINHAS)}
     <section><details><summary>${ic("ajustes")} ${t("edit")}</summary><p class="muted small">${L("Preencha o que mudou em cada vídeo: a análise usa isso para achar o que funciona.", "Fill in what changed in each video: the analysis uses it.")}</p><form class="form" id="fv">
@@ -600,11 +640,11 @@ function abaAnalise(alertas, recs) {
 function abaIdeias() {
   const ls = D.ideias.filter((i) => i.status !== "usada").sort((a, b) => (b.prioridade || 0) - (a.prioridade || 0) || (a.criada || "").localeCompare(b.criada || ""));
   const usadas = D.ideias.filter((i) => i.status === "usada").length;
-  return `<section><h2>${L("Nova ideia", "New idea")}</h2><form class="form" id="fi">
+  return `<section class="tom tomIdeia"><h2>${tomIc("mais")}${L("Nova ideia", "New idea")}</h2><form class="form" id="fi">
       <label class="w2">${L("Caso", "Story")}<input name="caso" required placeholder="${L("Ex.: O sumiço do voo MH370", "E.g.: MH370")}"></label>
       <label class="w2">${L("Por que pode viralizar", "Why it could go viral")}<input name="porque" placeholder="${L("Ex.: mistério sem solução, muito buscado", "E.g.: unsolved, highly searched")}"></label>
       <button class="prim">${L("Adicionar", "Add")}</button></form></section>
-    <section><h2>${L("Fila", "Queue")} (${ls.length})${usadas ? `<span class="sp"></span><span class="muted small">${usadas} ${L("já usadas", "used")}</span>` : ""}</h2>
+    <section class="tom tomIdeia"><h2>${tomIc("ideias")}${L("Fila", "Queue")} (${ls.length})${usadas ? `<span class="sp"></span><span class="muted small">${usadas} ${L("já usadas", "used")}</span>` : ""}</h2>
       ${ls.length ? `<div class="lista">${ls.map((i, k) => `<div class="ideia"><span class="pos">${k + 1}</span>
         <div><b>${esc(i.caso)}</b>${i.status === "escolhida" ? ` <span class="st" style="--c:var(--good)">${L("vai entrar", "chosen")}</span>` : ""}${i.porque ? `<div class="muted small">${esc(i.porque)}</div>` : ""}</div>
         <div class="acoes"><button class="mini" data-up="${esc(i.id)}" aria-label="${L("Subir", "Up")}">${ic("cima")}</button><button class="mini" data-dn="${esc(i.id)}" aria-label="${L("Descer", "Down")}">${ic("baixo")}</button>
@@ -633,7 +673,7 @@ function abaGuia() {
       <div><span>${L("Views altos, poucos seguidores novos", "High views, few new followers")}</span><b class="med">${L("série e “parte 2”", "series and “part 2”")}</b></div></div></section></div>
     <section><h2>${L("Metas por rede (vídeos de 61–90 s)", "Targets per network (61–90 s videos)")}</h2><div class="scroll"><table><thead><tr><th>${L("Rede", "Network")}</th><th>${L("Métrica", "Metric")}</th><th>Ok</th><th>${L("Forte", "Strong")}</th></tr></thead>
       <tbody>${METAS.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-      <p class="muted small">${L("Referências de mercado (dez/2026). Nenhuma rede publica metas oficiais: o melhor é comparar com os próprios vídeos — é o que a aba “O que funciona” faz.", "Market references (Dec 2026). The best yardstick is your own videos.")}</p></section>
+      <p class="muted small">${L("Referências de mercado (dez/2026). Nenhuma rede publica metas oficiais: o melhor é comparar com os próprios vídeos — é o que a aba Análise faz.", "Market references (Dec 2026). The best yardstick is your own videos.")}</p></section>
     <section><h2>${L("Aprendizados do canal", "Channel learnings")} (${ap.length})</h2>
       <form class="form" id="fa"><label class="w3">${L("O que aprendemos", "What we learned")}<input name="texto" required placeholder="${L("Ex.: ganchos com data e lugar seguraram mais nos 3 primeiros segundos", "E.g.: hooks with date and place held better")}"></label><button class="prim">${L("Adicionar", "Add")}</button></form>
       <div class="lista mt">${ap.map((a) => `<div class="aprend"><span class="muted small">${esc(fDia(a.data, { day: "2-digit", month: "2-digit" }))}</span><span>${esc(a.texto)}${a.fonte ? ` <span class="muted small">· ${esc(a.fonte)}</span>` : ""}</span><button class="mini" data-dela="${esc(a.id)}" aria-label="${L("Remover", "Remove")}">${ic("x")}</button></div>`).join("") || `<p class="muted">—</p>`}</div></section>
@@ -664,6 +704,8 @@ function ferramentas() {
 // ---------- visual: ícones, barra lateral, topo, gráficos ----------
 const IC = {
   hoje: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  producao: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 8l2.5-4.5h15L18 8M8.5 3.5L6 8M14 3.5L11.5 8"/>',
+  videos: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M10 9v6l5-3z"/>',
   agenda: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
   resultados: '<path d="M5 20v-8M11 20V5M17 20v-5M3 20.5h18"/>',
   analise: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
@@ -686,6 +728,8 @@ const IC = {
   desce: '<path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/>',
 };
 const ic = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ""}</svg>`;
+// selo colorido no título, na cor do assunto do card
+const tomIc = (n) => `<span class="tomIc">${ic(n)}</span>`;
 // logos das redes: Simple Icons 13.21.0 (simpleicons.org, CC0), em uma cor só, a cor fixa de cada rede
 const IC_REDE = {
   tiktok: "M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z",
@@ -698,8 +742,7 @@ const redeN = (rede) => `<span class="redeN">${iconeRede(rede)}${NOME[rede] || e
 
 function lateral() {
   const esperando = D.videos.filter((v) => v.status === "aguardando").length;
-  const ideias = D.ideias.filter((i) => i.status !== "usada").length;
-  const badge = { hoje: esperando ? `<span class="badge quente">${esperando}</span>` : "", ideias: ideias ? `<span class="badge">${ideias}</span>` : "" };
+  const badge = { producao: esperando ? `<span class="badge quente" title="${L("esperando você", "waiting for you")}">${esperando}</span>` : "" };
   return `<aside class="side">
     <a class="marca" href="#hoje" aria-label="Breu dos Casos"><span class="olho" aria-hidden="true"></span><span><b>BREU</b><small>dos casos</small></span></a>
     <nav class="abas" aria-label="${L("Seções", "Sections")}">${ABAS.map(([id, pt, en]) =>
@@ -728,6 +771,7 @@ function trocarTema(id) {
   document.querySelectorAll("[data-tema-op]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.temaOp === id)));
 }
 
+const dataLonga = () => { const s = fDia(hojeISO(), { weekday: "long", day: "numeric", month: "long" }); return s.charAt(0).toUpperCase() + s.slice(1); };
 function cabecalho() {
   const c = D.coleta, fim = c && ms(c.terminada_em), velho = fim && Date.now() - fim > 35 * 60e3;
   const erros = c ? Object.entries(c.status || {}).filter(([, s]) => String(s).startsWith("ERRO")) : [];
@@ -736,7 +780,7 @@ function cabecalho() {
   const h = +new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date());
   const ola = L(h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite", h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
   const nome = ABAS.find(([id]) => id === S.aba);
-  return `<header class="topo"><div class="tit"><p class="ola">${ola}</p><h1>${esc(L(nome[1], nome[2]))}</h1></div>
+  return `<header class="topo"><div class="tit"><p class="ola">${ola}</p><h1>${S.aba === "hoje" ? esc(dataLonga()) : esc(L(nome[1], nome[2]))}</h1></div>
     <div class="topo-d">${DEMO ? `<span class="pilula aviso">${t("demo")}</span>` : ""}
       <span class="pilula live" title="${esc(st)}"><span class="dot ${dot}"></span>${c ? `${L("Ao vivo", "Live")} · ${t("last").toLowerCase()} <b>${dataHora(c.terminada_em)}</b>` : t("never")}</span></div>
     ${erros.length ? `<p class="erro-linha">${ic("alerta")} ${erros.map(([r, s]) => `${NOME[r] || r}: ${esc(s)}`).join(" · ")}</p>` : ""}</header>`;
@@ -747,13 +791,13 @@ let SEQ = 0;
 function area(vals, cor, W = 220, H = 64) {
   const xs = vals.filter((v) => v != null);
   if (xs.length < 2) return `<div class="area-vazia">${L("aparece com 2+ vídeos", "shows with 2+ videos")}</div>`;
-  const max = Math.max(...xs, 1), n = xs.length;
+  const max = Math.max(...xs, 1), n = xs.length, id = "g" + ++SEQ;
   const P = xs.map((v, i) => [(i / (n - 1)) * W, H - 4 - (v / max) * (H - 10)]);
   let d = `M${P[0][0]},${P[0][1].toFixed(1)}`;
   for (let i = 1; i < n; i++) { const [x0, y0] = P[i - 1], [x1, y1] = P[i], cx = (x0 + x1) / 2; d += ` C${cx},${y0.toFixed(1)} ${cx},${y1.toFixed(1)} ${x1},${y1.toFixed(1)}`; }
   const u = P[n - 1];
-  return `<svg class="area" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-    <path d="${d} L${W},${H} L0,${H}Z" fill="${cor}" fill-opacity=".12"/><path d="${d}" fill="none" stroke="${cor}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round"/><circle cx="${u[0]}" cy="${u[1]}" r="3.5" fill="${cor}"/></svg>`;
+  return `<svg class="area" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cor}" stop-opacity=".45"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d} L${W},${H} L0,${H}Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${cor}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round"/><circle cx="${u[0]}" cy="${u[1]}" r="3.5" fill="${cor}"/></svg>`;
 }
 
 function publicados() { return LINHAS.filter((l) => l.pub && l.pub <= Date.now()).sort((a, b) => a.pub - b.pub); }
@@ -789,34 +833,16 @@ function barras() {
   const ls = publicados().slice(-10);
   if (!ls.length) return `<section class="card"><h2>${L("Views por vídeo", "Views per video")}</h2><p class="muted">${t("nodata")}</p></section>`;
   const max = Math.max(1, ...ls.map((l) => l.views || 0)), melhor = ls.reduce((a, b) => ((b.views || 0) > (a.views || 0) ? b : a));
-  return `<section class="card"><h2>${L("Views por vídeo", "Views per video")}<span class="sp"></span><span class="muted small">${L("somando as 3 redes", "all 3 networks")}</span></h2>
+  return `<section class="card tom tomAnalise"><h2>${tomIc("resultados")}${L("Views por vídeo", "Views per video")}<span class="sp"></span><span class="muted small">${L("somando as 3 redes", "all 3 networks")}</span></h2>
     <div class="barras">${ls.map((l) => { const h = Math.max(3, ((l.views || 0) / max) * 100);
       return `<div class="bcol${l === melhor ? " top" : ""}" title="${esc(l.v.num + " · " + nomeV(l.v))}"><span class="bv">${fmt(l.views)}</span><div class="btrilho"><i style="height:${h.toFixed(1)}%"></i></div><span class="bn">${esc(l.v.num)}</span></div>`; }).join("")}</div>
     <p class="cap">${L("O destaque é o vídeo com mais views até agora.", "Highlighted: the most viewed so far.")}</p></section>`;
 }
 
-function resumo(alertas) {
-  const hj = hojeISO(), ult = publicados().slice(-1)[0], f = foco(), frases = [];
-  if (ult) frases.push(L(`O último vídeo, <b>${esc(nomeV(ult.v))}</b>, está com <b>${fmt(ult.views)}</b> views em ${idade(Date.now() - ult.pub)}.`, `The latest video, <b>${esc(nomeV(ult.v))}</b>, has <b>${fmt(ult.views)}</b> views after ${idade(Date.now() - ult.pub)}.`));
-  const al = alertas[0]; if (al) frases.push(esc(al.txt));
-  if (f) { const quando = f.data === hj ? L("hoje", "today") : f.data === addDia(hj, 1) ? L("amanhã", "tomorrow") : fDia(f.data, { weekday: "long", day: "2-digit", month: "2-digit" });
-    frases.push(f.status === "aguardando" ? L(`O <b>${esc(f.num)}</b> está pronto e esperando você.`, `<b>${esc(f.num)}</b> is ready and waiting for you.`)
-      : L(`Próximo: <b>${esc(nomeV(f))}</b>, ${quando} às ${esc(f.hora || "12:00")} (${esc(stNome(f.status).toLowerCase())}).`, `Next: <b>${esc(nomeV(f))}</b>, ${quando} at ${esc(f.hora || "12:00")}.`)); }
-  const pend = [];
-  for (const v of D.videos.filter((x) => x.status === "aguardando")) pend.push(["quente", "check", L(`Assistir e aprovar o ${v.num}`, `Watch and approve ${v.num}`), "#hoje"]);
-  for (const v of D.videos.filter((x) => x.status === "ajuste")) pend.push(["", "relogio", L(`Ajuste do ${v.num} com o Claude`, `${v.num} change in progress`), "#agenda"]);
-  if (String(D.coleta?.status?.tiktok || "").includes("sem token")) pend.push(["", "mao", L("Anotar os números do TikTok à mão", "Enter TikTok numbers by hand"), "#resultados"]);
-  const C = D.cfg.contas || {}; if (!C.atualizado || Date.now() - ms(C.atualizado) > 7 * 24 * HORA) pend.push(["", "relogio", L("Atualizar views de 30/90 dias (metas)", "Update 30/90-day views"), "#resultados"]);
-  const soltos = D.posts.filter((p) => !p.video_num).length; if (soltos) pend.push(["", "corrente", L(`Ligar ${soltos} post(s) a um vídeo`, `Link ${soltos} post(s)`), "#resultados"]);
-  return `<section class="card resumo"><h2>${L("Resumo do dia", "Today's briefing")}</h2><p class="frase">${frases.join(" ") || L("Ainda sem dados.", "No data yet.")}</p>
-    <h3>${L("Precisa de você", "Needs you")}</h3>${pend.length ? `<ul class="precisa">${pend.map(([c, i, tx, href]) => `<li><a class="${c}" href="${href}">${ic(i)}<span>${tx}</span>${ic("seta", "fim")}</a></li>`).join("")}</ul>`
-      : `<p class="ok-tudo">${ic("check")} ${L("Nada pendente. Tudo em dia.", "Nothing pending.")}</p>`}</section>`;
-}
-
 function heroVideo() {
   const f = foco();
-  if (!f) return `<section class="card hero"><h2>${L("Próximo vídeo", "Next video")}</h2><p class="hero-t">${L("Nada na fila", "Nothing queued")}</p>
-    <p class="muted">${L("Adicione um vídeo na Agenda ou escolha um caso em Ideias.", "Add a video in Schedule or pick one in Ideas.")}</p></section>`;
+  if (!f) return `<section class="card hero tom tomVideo"><h2>${tomIc("videos")}${L("Próximo vídeo", "Next video")}</h2><p class="hero-t">${L("Nada na fila", "Nothing queued")}</p>
+    <p class="muted">${L("Adicione um vídeo ou escolha um caso nas ideias, mais abaixo.", "Add a video or pick a story from the ideas below.")}</p></section>`;
   const i = PIPE.indexOf(f.status === "ajuste" ? "aguardando" : f.status);
   const pipe = PIPE.map((p, k) => `<li class="${f.status === "ajuste" && k === i ? "erro" : k < i ? "ok" : k === i ? "now" : ""}">${k < i ? ic("check") : k === i ? "<i></i>" : ""}${esc(stNome(p))}</li>`).join("");
   let ac;
@@ -827,21 +853,125 @@ function heroVideo() {
   else if (f.status === "aprovado") ac = `<p class="muted">${L("Aprovado. A próxima rodada do Claude agenda nas 3 redes.", "Approved. Claude's next run schedules it.")}</p>`;
   else if (f.status === "agendado" || f.status === "publicado") ac = `<p class="lks">${linkHtml(f)}</p>`;
   else ac = `<p class="muted">${L("Ainda em produção. Você recebe o aviso quando der para assistir.", "Still in production.")}</p>`;
-  return `<section class="card hero${f.status === "aguardando" ? " pede-voce" : ""}"><h2>${L("Próximo vídeo", "Next video")}<span class="sp"></span>${chip(f.status)}</h2>
+  return `<section class="card hero${f.status === "aguardando" ? " pede-voce" : ""} tom tomVideo"><h2>${tomIc("videos")}${L("Próximo vídeo", "Next video")}<span class="sp"></span>${chip(f.status)}</h2>
     <p class="hero-t">${esc(nomeV(f))}</p>
     <p class="hero-m">${ic("relogio")} Nº ${esc(f.num)} · ${esc(fDia(f.data, { weekday: "long", day: "2-digit", month: "2-digit" }))} ${L("às", "at")} ${esc(f.hora || "12:00")}${f.duracao_s ? ` · ${fmt(f.duracao_s)} s` : ""}</p>
     ${f.gancho ? `<blockquote class="gancho">${esc(f.gancho)}</blockquote>` : ""}<ol class="pipe">${pipe}</ol>${ac}</section>`;
 }
 
-function abaHoje(alertas, recs) {
-  return `<div class="g-topo">${resumo(alertas)}${heroVideo()}</div>
-    ${kpis(LINHAS)}
-    <div class="g-2">${barras()}${semana()}</div>
-    <div class="g-2">
-      <section class="card"><h2>${t("recs")}<span class="sp"></span><a href="#analise" class="lk-mais">${L("análise completa", "full analysis")} ${ic("seta")}</a></h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section>
-      <section class="card"><h2>${t("alerts")}</h2>${alertas.length ? alertas.map((a) => `<div class="alert ${a.c}">${ic(a.c === "hot" ? "sobe" : a.c === "cold" ? "desce" : "alerta")}<span>${esc(a.txt)}</span></div>`).join("") : `<p class="ok-tudo">${ic("check")} ${L("Nenhum vídeo fora do normal agora.", "No video out of the ordinary right now.")}</p>`}</section>
+// ---------- aba Hoje: resumo + o que precisa dela + redes e gráficos ----------
+const quandoTxt = (f) => { const hj = hojeISO(); return f.data === hj ? L("hoje", "today") : f.data === addDia(hj, 1) ? L("amanhã", "tomorrow") : fDia(f.data, { weekday: "long", day: "2-digit", month: "2-digit" }); };
+const redeInline = (rede) => `<span class="redeIn" style="color:${COR[rede]}">${iconeRede(rede)}</span>${NOME[rede]}`;
+
+// frase principal (grande) + frase de apoio (menor). Nada do resumo antigo se perde: o que não cabe na grande vai para a de apoio.
+function veredito(alertas) {
+  const f = foco(), ult = publicados().slice(-1)[0];
+  const quente = alertas.filter((a) => a.c === "hot").sort((a, b) => b.razao - a.razao)[0];
+  const frio = alertas.filter((a) => a.c === "cold").sort((a, b) => a.razao - b.razao)[0];
+  const al = quente || frio, grande = [], apoio = [];
+  if (al) grande.push(L(`O ${esc(al.num)} está ${al.c === "hot" ? "viralizando" : "abaixo"} no ${redeInline(al.rede)}: <b>${fmt(al.razao, 1)}×</b> a média na mesma idade.`,
+    `${esc(al.num)} is ${al.c === "hot" ? "going viral" : "under-performing"} on ${redeInline(al.rede)}: <b>${fmt(al.razao, 1)}×</b> the average at the same age.`));
+  if (f) grande.push(f.status === "aguardando" ? L(`O <b>${esc(f.num)}</b> está pronto e esperando você.`, `<b>${esc(f.num)}</b> is ready and waiting for you.`)
+    : f.status === "ajuste" ? L(`O ajuste do <b>${esc(f.num)}</b> está com o Claude.`, `Claude is working on the <b>${esc(f.num)}</b> change.`)
+    : L(`Próximo: <b>${esc(nomeV(f))}</b>, ${quandoTxt(f)} às ${esc(f.hora || "12:00")}.`, `Next: <b>${esc(nomeV(f))}</b>, ${quandoTxt(f)} at ${esc(f.hora || "12:00")}.`));
+  if (ult) apoio.push(L(`O último vídeo, ${esc(nomeV(ult.v))}, está com ${fmt(ult.views)} views em ${idade(Date.now() - ult.pub)}.`, `The latest video, ${esc(nomeV(ult.v))}, has ${fmt(ult.views)} views after ${idade(Date.now() - ult.pub)}.`));
+  if (al?.c === "hot") apoio.push(L("Responda os comentários já e prepare a parte 2.", "Reply to comments now and plan part 2."));
+  if (al?.c === "cold") apoio.push(L("Confira o gancho e o horário.", "Check the hook and posting time."));
+  if (!grande.length && apoio.length) grande.push(apoio.shift());
+  return { grande: grande.join(" ") || L("Ainda sem dados.", "No data yet."), apoio: apoio.join(" ") };
+}
+
+// o que pede uma ação dela; cada item leva para a aba onde a ação é feita
+function pendencias(alertas) {
+  const P = [], aba = { producao: L("Produção", "Production"), videos: L("Vídeos", "Videos"), analise: L("Análise", "Analysis") };
+  const item = (quente, icone, txt, dest) => P.push({ quente, icone, txt, href: "#" + dest, dest: aba[dest] });
+  for (const v of D.videos.filter((x) => x.status === "aguardando"))
+    item(true, "check", L(`Assistir e aprovar o ${v.num}`, `Watch and approve ${v.num}`) + (v.data ? ` <span class="muted">(${quandoTxt(v)} ${L("às", "at")} ${esc(v.hora || "12:00")})</span>` : ""), "producao");
+  for (const v of D.videos.filter((x) => x.status === "ajuste"))
+    item(false, "relogio", L(`Ajuste do ${v.num} em andamento com o Claude`, `${v.num} change in progress with Claude`), "producao");
+  const porVid = (c) => { const g = {}; for (const a of alertas.filter((x) => x.c === c)) (g[a.num] ||= []).push(a); return Object.entries(g); };
+  const redesX = (as) => as.map((a) => `${NOME[a.rede]} ${fmt(a.razao, 1)}×`).join(L(" e ", " and "));
+  for (const [num, as] of porVid("hot"))
+    item(true, "sobe", L(`Responder os comentários do ${num} e preparar a parte 2 <span class="muted">(${redesX(as)} a média)</span>`, `Reply to ${num}'s comments and plan part 2 <span class="muted">(${redesX(as)} the average)</span>`), "videos");
+  for (const [num, as] of porVid("cold"))
+    item(false, "desce", L(`Conferir gancho e horário do ${num} <span class="muted">(${redesX(as)} a média)</span>`, `Check ${num}'s hook and posting time <span class="muted">(${redesX(as)} the average)</span>`), "analise");
+  if (String(D.coleta?.status?.tiktok || "").includes("sem token")) item(false, "mao", L("Anotar os números do TikTok à mão", "Enter TikTok numbers by hand"), "videos");
+  const C = D.cfg.contas || {};
+  if (!C.atualizado || Date.now() - ms(C.atualizado) > 7 * 24 * HORA) item(false, "relogio", L("Atualizar as views de 30 e 90 dias (usadas nas metas)", "Update the 30 and 90-day views (used in the goals)"), "videos");
+  const soltos = D.posts.filter((p) => !p.video_num).length;
+  if (soltos) item(false, "corrente", L(`Ligar ${soltos} post(s) a um vídeo`, `Link ${soltos} post(s) to a video`), "videos");
+  return P;
+}
+
+// último vídeo: views somadas nas primeiras 48 h contra a média dos anteriores na mesma idade
+function cardUltimo() {
+  const pubs = publicados(), ult = pubs[pubs.length - 1];
+  if (!ult) return `<section class="card"><h2>${L("Último vídeo", "Latest video")}</h2><p class="muted">${t("nodata")}</p></section>`;
+  const outros = pubs.slice(0, -1);
+  let redes = REDES.filter((r) => ult.redes[r].p && outros.every((o) => o.redes[r].p));
+  if (!redes.length) redes = REDES.filter((r) => ult.redes[r].p);
+  const tot = (l, h) => { let s = 0; for (const r of redes) { const v = viewsEm(r, l.redes[r].p, l.redes[r].pub, h); if (v == null) return null; s += v; } return s; };
+  const ida = (Date.now() - ult.pub) / HORA, lim = Math.min(48, ida);
+  const HS = [0, 1, 2, 3, 4, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48];
+  const serieU = [...HS.filter((h) => h < lim), lim].map((h) => [h, tot(ult, h)]).filter((p) => p[1] != null);
+  const serieM = [];
+  if (outros.length >= 2) for (const h of HS) { const vs = outros.map((o) => tot(o, h)); if (vs.some((x) => x == null)) break; serieM.push([h, media(vs)]); }
+  const redesTxt = redes.map((r) => NOME[r]).join(" + ");
+  let num = "", frase = "";
+  if (ida < 1) frase = L("A comparação com a média aparece depois da primeira hora.", "The comparison shows up after the first hour.");
+  else {
+    const u = tot(ult, lim), vs = outros.map((o) => tot(o, lim)).filter((x) => x != null), m = vs.length >= 2 ? media(vs) : null;
+    if (u != null && m) {
+      const pct = Math.round((u / m - 1) * 100), em = lim >= 48 ? L("nas primeiras 48 h", "in the first 48 h") : L(`em ${idade(lim * HORA)}`, `after ${idade(lim * HORA)}`);
+      num = `<b class="${Math.abs(pct) < 5 ? "" : pct > 0 ? "up" : "down"}">${Math.abs(pct) < 5 ? "≈" : (pct > 0 ? "+" : "−") + Math.abs(pct) + "%"}</b>`;
+      frase = Math.abs(pct) < 5 ? L(`${fmt(u)} views ${em}, na média dos vídeos anteriores na mesma idade (${fmt(m)}).`, `${fmt(u)} views ${em}, in line with the previous videos at the same age (${fmt(m)}).`)
+        : L(`${fmt(u)} views ${em}: ${Math.abs(pct)}% ${pct > 0 ? "acima" : "abaixo"} da média dos vídeos anteriores na mesma idade, que era ${fmt(m)}.`,
+          `${fmt(u)} views ${em}: ${Math.abs(pct)}% ${pct > 0 ? "above" : "below"} the previous videos' average at the same age, which was ${fmt(m)}.`);
+    } else frase = L("Ainda não há vídeos anteriores suficientes na mesma idade para comparar.", "Not enough previous videos at the same age to compare yet.");
+  }
+  let graf = "";
+  if (serieU.length >= 2) {
+    const W = 640, H = 230, Lm = 46, B = 24, Tp = 14, R = 64, id = "gu" + ++SEQ;
+    const ymax = Math.max(10, ...serieU.map((p) => p[1]), ...serieM.map((p) => p[1])) * 1.12;
+    const X = (h) => Lm + (h / 48) * (W - Lm - R), Y = (v) => H - B - (v / ymax) * (H - B - Tp);
+    const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    let g = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>`;
+    for (let i = 0; i <= 3; i++) { const v = (ymax / 3) * i; g += `<line x1="${Lm}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grade)"/><text x="${Lm - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; }
+    for (const h of [0, 12, 24, 36, 48]) g += `<text x="${X(h)}" y="${H - 6}" text-anchor="middle">${h} h</text>`;
+    if (serieM.length >= 2) { const um = serieM[serieM.length - 1];
+      g += `<path d="${path(serieM)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"><title>${t("avg_others")}</title></path><text x="${X(um[0]) + 6}" y="${Y(um[1]) + 4}" class="rot">${L("média", "average")}</text>`; }
+    const uu = serieU[serieU.length - 1];
+    g += `<path d="${path(serieU)}L${X(uu[0]).toFixed(1)},${Y(0)}L${X(0)},${Y(0)}Z" fill="url(#${id})"/>
+      <path d="${path(serieU)}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><title>${esc(ult.v.num + " " + nomeV(ult.v))}</title></path>
+      <circle cx="${X(uu[0])}" cy="${Y(uu[1])}" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><text x="${X(uu[0]) + 9}" y="${Y(uu[1]) - 9}" class="rot forte">${esc(ult.v.num)}</text>`;
+    graf = `<svg class="chart ultGraf" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L(`Views do ${ult.v.num} nas primeiras 48 horas comparadas com a média dos vídeos anteriores`, `${ult.v.num} views in the first 48 hours compared with the previous videos' average`))}">${g}</svg>
+      <p class="cap">${L(`Views somadas (${redesTxt}) por horas depois de publicar. Tracejado: média dos vídeos anteriores.`, `Summed views (${redesTxt}) by hours after publishing. Dashed: previous videos' average.`)}</p>`;
+  }
+  return `<section class="card ultCard tom tomVideo"><h2>${tomIc("sobe")}${L("Último vídeo", "Latest video")}<span class="sp"></span><a class="lk-mais" href="#videos">${L("todos os números", "all numbers")} ${ic("seta")}</a></h2>
+    <div class="ultCab"><div><p class="ultNome"><span class="ultNum">${esc(ult.v.num)}</span> ${esc(nomeV(ult.v))}</p><p class="muted small">${L("publicado há", "published")} ${idade(Date.now() - ult.pub)}${LANG === "pt" ? "" : " ago"}</p></div>${num ? `<div class="ultPct">${num}<span>${L("vs média", "vs average")}</span></div>` : ""}</div>
+    ${graf}<p class="ultFrase">${frase}</p></section>`;
+}
+
+function abaHoje(alertas) {
+  const P = pendencias(alertas), V = veredito(alertas);
+  return `<div class="hojeTopo">
+      <section class="card resumoHj tom tomAnalise"><h2>${tomIc("hoje")}${L("Resumo do dia", "Today's briefing")}</h2>
+        <p class="veredito">${V.grande}</p>${V.apoio ? `<p class="vApoio">${V.apoio}</p>` : ""}</section>
+      <section class="card precisaHj tom tomVideo"><h2>${tomIc("mao")}${L("Precisa de você", "Needs you")}${P.length ? `<span class="contaHj">${P.length}</span>` : ""}</h2>
+        ${P.length ? `<ul class="precisa">${P.map((x) => `<li><a class="${x.quente ? "quente" : ""}" href="${x.href}">${ic(x.icone)}<span>${x.txt}</span><small>${esc(x.dest)}</small>${ic("seta", "fim")}</a></li>`).join("")}</ul>`
+          : `<p class="ok-tudo">${ic("check")} ${L("Nada pendente. Tudo em dia.", "Nothing pending. All caught up.")}</p>`}</section>
     </div>
-    ${metas()}`;
+    ${kpis(LINHAS)}
+    <div class="g-2">${cardUltimo()}${barras()}</div>`;
+}
+
+// Produção (provisória até a Fase 3): o que saiu do Hoje e das abas Agenda e Ideias, nada se perde
+function abaProducao(recs) {
+  return `<div class="g-topo">${heroVideo()}
+      <section class="tom tomAnalise"><h2>${tomIc("analise")}${t("recs")}<span class="sp"></span><a href="#analise" class="lk-mais">${L("ver a evidência", "see the evidence")} ${ic("seta")}</a></h2>${recs.length ? `<ol class="recs">${recs.map((r) => `<li>${esc(r.txt)}<div class="why">${esc(r.why)}</div></li>`).join("")}</ol>` : `<p class="muted">${t("norecs")}</p>`}</section></div>
+    ${semana()}
+    ${abaAgenda()}
+    ${abaIdeias()}`;
 }
 
 let LINHAS = [];
@@ -853,7 +983,7 @@ function render() {
   const COM = prepararComparacao(LINHAS).com;
   const comRet = D.videos.filter((v) => curva(v));
   if (!S.retVideo || !comRet.find((v) => v.num === S.retVideo)) S.retVideo = comRet[comRet.length - 1]?.num || null;
-  const corpo = { hoje: () => abaHoje(alertas, recs), agenda: abaAgenda, resultados: () => abaResultados(pub, pub[0], COM, comRet), analise: () => abaAnalise(alertas, recs), ideias: abaIdeias, guia: abaGuia }[S.aba]();
+  const corpo = { hoje: () => abaHoje(alertas), producao: () => abaProducao(recs), videos: () => abaResultados(pub, pub[0], COM, comRet), analise: () => abaAnalise(alertas, recs) + metas(), guia: abaGuia }[S.aba]();
   $("#app").innerHTML = `<div class="shell">${lateral()}<div class="principal">${cabecalho()}<main><p class="dica">${esc(DICA[S.aba][LANG === "pt" ? 0 : 1])}</p>${corpo}</main></div></div>`;
   document.querySelectorAll("details").forEach((d, i) => { if (abertos[i]) d.open = true; });
   scrollTo(0, rolagem);
@@ -968,7 +1098,7 @@ function agendar() { clearTimeout(tAtual); tAtual = setTimeout(() => atualizar(t
 
 async function iniciar() {
   document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en";
-  const lerAba = () => { const h = location.hash.slice(1); S.aba = ABAS.some(([id]) => id === h) ? h : "hoje"; };
+  const lerAba = () => { let h = location.hash.slice(1); if (ABA_ANTIGA[h]) { h = ABA_ANTIGA[h]; history.replaceState(null, "", "#" + h); } S.aba = ABAS.some(([id]) => id === h) ? h : "hoje"; };
   lerAba(); ligar();
   addEventListener("hashchange", () => { lerAba(); if (D) { render(); scrollTo(0, 0); } });
   if (DEMO) { await atualizar(); setInterval(cabecalhoDeNovo, 60e3); return; }
