@@ -302,6 +302,29 @@ def tiktok(c, sb):
     return f"ok ({n} vídeos)"
 
 
+def metas(sb):
+    """Views ganhas nos últimos 30 dias (TikTok) e 90 dias (YouTube), para o bloco "Rumo à monetização".
+    Soma o último número lido de cada post; nos posts mais velhos que a janela, desconta o que já tinham antes dela."""
+    val = {}
+    for rede, dias, chave in (("tiktok", 30, "tiktok30"), ("youtube", 90, "youtube90")):
+        corte, total = agora() - timedelta(days=dias), 0
+        publicado = {p["post_id"]: p.get("publicado_em") for p in sb.select("posts", select="post_id,publicado_em", rede=f"eq.{rede}")}
+        for l in sb.select("ultima_leitura", select="post_id,views", rede=f"eq.{rede}", views="not.is.null"):
+            f = {"select": "views", "rede": f"eq.{rede}", "post_id": f"eq.{l['post_id']}", "views": "not.is.null", "limit": "1"}
+            pub, base = ler_iso(publicado.get(l["post_id"])), []
+            if not pub or pub < corte:
+                base = sb.select("leituras", **f, lido_em=f"lt.{iso(corte).replace('+00:00', 'Z')}", order="lido_em.desc")
+                if not base and pub:  # velho, mas só começou a ser lido dentro da janela
+                    base = sb.select("leituras", **f, order="lido_em.asc")
+            total += max(0, l["views"] - (base[0]["views"] if base else 0))
+        val[chave] = total
+    atual = sb.select("config", select="valor", chave="eq.contas")
+    v = dict(atual[0]["valor"] or {}) if atual else {}
+    if any(v.get(k) != n for k, n in val.items()):
+        v.update(val, atualizado=iso(agora()))
+        sb.insert("config", [{"chave": "contas", "valor": v, "atualizado_em": iso(agora())}], upsert=True, on_conflict="chave")
+
+
 def main():
     carregar_env()
     sb = Supabase()
@@ -318,6 +341,10 @@ def main():
         print(f"{nome}: {status[nome]}")
     c.gravar()
     print(f"leituras novas: {len(c.novas)}")
+    try:
+        metas(sb)
+    except Exception as e:  # o resumo das metas nunca derruba a coleta
+        print(f"metas: ERRO {type(e).__name__}: {str(e)[:150]}")
     sb.insert("coletas", [{"iniciada_em": iso(inicio), "terminada_em": iso(agora()), "status": status}])
     if all(str(s).startswith("ERRO") for s in status.values()):
         sys.exit(1)  # GitHub manda e-mail de falha

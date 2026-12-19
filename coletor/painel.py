@@ -7,7 +7,7 @@
   painel.py ideia "Caso" ["por que viraliza"]    → adiciona ideia
   painel.py ideia-usada i001                     → marca ideia como usada
   painel.py aprendizado "texto" ["fonte"]        → adiciona aprendizado
-  painel.py contas --tiktok30 N --youtube90 N    → views de 30/90 dias (metas de monetização)
+  painel.py contas --tiktok30 N --youtube90 N    → views de 30/90 dias; desde 18/12 o robô recalcula sozinho a cada rodada
 """
 import argparse
 import json
