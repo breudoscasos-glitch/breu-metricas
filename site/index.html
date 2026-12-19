@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <script>(function(){try{var t=localStorage.getItem("temaPainel");if(t==="ametista"||t==="lua"||t==="musgo")document.documentElement.dataset.tema=t}catch(e){}})()</script>
-<title>Breu dos Casos — Painel</title>
+<title>Breu dos Casos · Painel</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230b0b0b' stroke='%23e9b7d3' stroke-width='3'/><circle cx='16' cy='16' r='6' fill='%23e9b7d3'/><circle cx='16' cy='16' r='2.5' fill='white'/></svg>">
 <style>
 @font-face{font-family:"Bricolage Grotesque";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/bricolage-grotesque-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
@@ -122,8 +122,8 @@ h2 .sp,.sp{flex:1}
    Em cada tema, nenhum tom repete a cor de destaque, e todos ficam longe das cores das redes. */
 :root{--tomVideo:var(--accent);--tomAgenda:#b99aff;--tomIdeia:#cde26c;--tomAnalise:#7cc8f2}
 [data-tema="ametista"]{--tomAgenda:#ffa3b8;--tomAnalise:#86dcf0}
-[data-tema="lua"]{--tomIdeia:#ffa3b8}
-[data-tema="musgo"]{--tomIdeia:#ffa3b8}
+[data-tema="lua"]{--tomIdeia:#ffa3b8;--stProd:var(--s5)}
+[data-tema="musgo"]{--tomIdeia:#ffa3b8;--stProd:var(--s5)}
 .tomVideo{--tc:var(--tomVideo)}.tomAgenda{--tc:var(--tomAgenda)}.tomIdeia{--tc:var(--tomIdeia)}.tomAnalise{--tc:var(--tomAnalise)}
 main section.tom{background:linear-gradient(165deg,color-mix(in oklab,var(--tc,transparent) 17%,transparent) 0,transparent 320px) var(--surface);border-color:color-mix(in oklab,var(--tc,var(--line)) 48%,var(--line))}
 .tomIc{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;flex:none;background:color-mix(in oklab,var(--tc) 26%,transparent);color:var(--tc);margin-right:2px}
@@ -143,7 +143,7 @@ h3{font-family:var(--disp);font-size:15px;font-weight:600;margin:0 0 8px}
 .st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
 
 /* grades */
-.g-topo{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:18px}
+.g-topo{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:18px;align-items:start}
 .g-redes{display:grid;grid-template-columns:repeat(var(--nRedes,3),minmax(0,1fr)) minmax(0,1.05fr);gap:18px}
 .g-2,.duo{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:18px}
 
@@ -170,6 +170,7 @@ h3{font-family:var(--disp);font-size:15px;font-weight:600;margin:0 0 8px}
 .funciona{display:grid;gap:18px}
 .melhorCab{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .melhorCab h2{margin-bottom:8px}
+.melhorComp{margin:6px 0 0;font-size:14px}.melhorComp b{color:var(--text)}
 .melhorNome{font-family:var(--disp);font-size:24px;font-weight:700;margin:0 0 4px;line-height:1.2}
 .difTab td.forte{color:var(--text);font-weight:600}
 .difTab tbody tr:hover td{background:none}
@@ -218,8 +219,8 @@ h3{font-family:var(--disp);font-size:15px;font-weight:600;margin:0 0 8px}
 .pipe{list-style:none;margin:6px 0 18px;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .pipe li{display:flex;flex-direction:column;gap:8px;min-width:0;font-size:12px;color:var(--muted)}
 .pipe li::before{content:"";height:5px;border-radius:3px;background:var(--line)}
-.pipe li span{display:flex;gap:4px;align-items:center;line-height:1.25}
-.pipe li .ic{width:12px;height:12px;color:var(--good)}
+.pipe li span{display:block;line-height:1.25}
+.pipe li .ic{width:12px;height:12px;color:var(--good);margin-right:3px;vertical-align:-2px}
 .pipe li.ok{color:var(--text)}
 .pipe li.ok::before{background:color-mix(in oklab,var(--good) 75%,transparent)}
 .pipe li.now{color:var(--text);font-weight:600}
@@ -309,6 +310,73 @@ h3{font-family:var(--disp);font-size:15px;font-weight:600;margin:0 0 8px}
 .sDest{font-family:var(--disp);font-size:16px;font-weight:600;line-height:1.3}
 .sCmp{font-size:13px;display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center}
 .sRede{display:inline-flex;gap:4px;align-items:center}.sRede svg{width:13px;height:13px}
+.galeria{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.vTile{display:flex;gap:14px;padding:12px;border-radius:var(--r2);background:var(--surface2);border:1px solid var(--line);color:inherit;cursor:pointer;user-select:none;transition:border-color .15s,background-color .15s}
+.vTile:hover{border-color:var(--tc,var(--accent))}
+.vTile.sel{border-color:var(--accent);background:color-mix(in oklab,var(--accent) 8%,var(--surface2))}
+.vTile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vtPe{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:2px}
+.vtDet{font-size:12px;font-weight:600;color:var(--accent);text-decoration:none;display:inline-flex;gap:3px;align-items:center}.vtDet .ic{width:12px;height:12px}.vtDet:hover{text-decoration:underline}
+.capa.media{width:72px;border-radius:9px}
+.capa.grande{width:132px;border-radius:12px}.capa.grande::before{font-size:22px}
+.vtCorpo{display:flex;flex-direction:column;gap:4px;min-width:0;align-items:flex-start}
+.vtMeta{font-size:12px;color:var(--muted);margin:0}
+.vtTit{font-family:var(--disp);font-size:15px;font-weight:600;line-height:1.3}
+.vtViews{font-size:13px;color:var(--muted)}.vtViews b{font-family:var(--disp);font-size:20px;color:var(--text)}
+.vtRedes{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.vtRedes span{display:inline-flex;gap:4px;align-items:center}.vtRedes svg{width:12px;height:12px}
+.vTile .st{font-size:12px;margin-top:2px}
+a.lkV{color:inherit;text-decoration:none;border-bottom:1px dotted var(--muted)}a.lkV:hover{color:var(--accent)}
+.detNav{display:flex;gap:16px;align-items:center;margin-bottom:12px;font-size:14px}
+.detNav a{color:var(--muted);text-decoration:none;display:inline-flex;gap:6px;align-items:center}.detNav a:hover{color:var(--text)}
+.ic.volta{transform:rotate(-135deg)}.ic.vai{transform:rotate(45deg)}
+.detCab{display:flex;gap:22px;align-items:flex-start;margin-bottom:20px}
+.detInfo{min-width:0;flex:1}
+.detTit{font-size:26px;font-weight:700;margin:2px 0 4px;line-height:1.2;display:block}
+.detTot{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:14px 0 6px}
+.detTot b{font-family:var(--disp);font-size:36px;font-weight:700;line-height:1}
+.detVer{margin:10px 0 0;font-size:14px;display:grid;gap:4px}.detVer p{margin:0}
+p.detVer{display:flex;gap:6px;align-items:flex-start}.detVer .ic{width:15px;height:15px}
+.detRedes{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0;border-top:1px solid var(--line);padding-top:16px}
+.detRede{padding:0 18px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.detRede:first-child{padding-left:0}
+.detRede+.detRede{border-left:1px solid var(--line)}
+.detRede .h{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;margin-bottom:4px}
+.detRede .h a{color:inherit;text-decoration:none;display:inline-flex;gap:4px;align-items:center}.detRede .h a .ic{width:13px;height:13px;color:var(--muted)}
+.detRede .big{font-family:var(--disp);font-size:30px;font-weight:700;line-height:1.1;color:var(--text)}
+.detRede dl{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:12px 0 0;font-size:13px;color:var(--muted)}
+.detRede dd{margin:0;color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.detTags{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.detTags .ic{width:13px;height:13px}
+.perBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 12px}
+.perBar h2{margin:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r2);overflow-x:auto;max-width:100%;scrollbar-width:none}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--muted);padding:6px 12px;font-size:13px;font-weight:600;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--surface2);color:var(--text)}
+.capa.cartaz{background:radial-gradient(120% 80% at 30% 15%,color-mix(in oklab,var(--cc) 38%,transparent),transparent 70%),linear-gradient(170deg,color-mix(in oklab,var(--cc) 16%,var(--surface2)),var(--surface2));border-color:color-mix(in oklab,var(--cc) 35%,var(--line))}
+.capa.cartaz::before{color:color-mix(in oklab,var(--cc) 70%,var(--text));font-size:15px;letter-spacing:-.01em}
+.capa.cartaz.grande::before{font-size:34px}.capa.cartaz.pq::before{font-size:10px}
+.capa.cartaz::after{content:"";position:absolute;inset:auto 18% 12% 18%;height:2px;border-radius:2px;background:color-mix(in oklab,var(--cc) 45%,transparent)}
+.capa.cartaz.pq::after{display:none}
+.heroCorpo{display:flex;gap:18px;align-items:flex-start;margin-bottom:14px}
+.heroInfo{min-width:0;flex:1}
+.heroCorpo .capa.grande{width:104px}
+.dTop{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.dTop .capa.pq{width:26px}
+.anel{display:inline-flex;gap:8px;align-items:center;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;font-weight:500;color:var(--muted)}
+.anel text{font:700 13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--text)}
+.kCol{border-top:3px solid var(--kc)}
+.kMeio{display:flex;gap:9px;align-items:flex-start}
+.kMeio .capa.pq{width:28px}
+.recs li::before{content:counter(r);position:absolute;left:0;top:10px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;background:color-mix(in oklab,var(--tc,var(--accent)) 18%,transparent)}
+.ideia .pos{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;background:color-mix(in oklab,var(--tc,var(--accent)) 16%,transparent)}
+.perBar>.seg{flex:0 1 auto;min-width:0}
+.perDatas{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted);min-width:0}
+.perDatas>.muted{flex:1 1 220px;min-width:0}
+.perDatas label{display:inline-flex;gap:6px;align-items:center}
+.perDatas input{padding:5px 8px;color-scheme:dark}
+.seg button .ic{width:14px;height:14px;vertical-align:-2px}
 .publi{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 .publi summary{cursor:pointer;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .publi summary .ic{color:var(--good)}
@@ -367,7 +435,9 @@ td.n,th.n{text-align:right}
 tbody tr:hover td{background:var(--surface2)}
 table.agenda select{padding:5px 8px}
 .chart{width:100%;height:auto;display:block}
-.chart text{fill:var(--muted);font-size:11px}
+.chart text{fill:var(--muted);font-size:13px}
+.retGraf text{font-size:19px}
+.soCel{display:none}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted);margin-top:8px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .drops{margin:10px 0 0;padding:0;list-style:none;display:grid;font-size:13px}
@@ -461,6 +531,27 @@ dialog::backdrop{background:rgba(8,8,16,.6)}
   .sRes{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 0}
   .sRes>div{padding:2px 12px}.sRes>div:nth-child(odd){padding-left:0;border-left:0}
   .sNum{font-size:24px}
+  .chart text,.retGraf text{font-size:22px}
+  .ultGraf .rot{font-size:20px}.ultGraf .rot.forte{font-size:22px}
+  .soCel{display:inline-block}.naoCel{display:none}
+  table.rank thead{display:none}
+  table.rank tr{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  table.rank td{border:0;padding:0}
+  table.rank td.rFmt,table.rank td.n:not(.ord):not(.vw){display:none}
+  table.rank td.rPos{grid-row:span 2;color:var(--muted)}
+  table.rank td.rNome{grid-column:2 / 4}
+  table.rank td.n{text-align:left;grid-column:2}
+  table.rank td.n::before{content:attr(data-lab) ": ";color:var(--muted);font-size:13px}
+  table.rank td.ord.vw::before{content:attr(data-lab) ": "}
+  table.rank td.vw:not(.ord){grid-column:3;text-align:right}
+  .galeria{grid-template-columns:1fr}
+  .heroCorpo{gap:12px}.heroCorpo .capa.grande{width:72px}.capa.cartaz.grande::before{font-size:24px}
+  .perBar{display:grid;grid-template-columns:minmax(0,1fr)}.perBar>.seg{width:100%}
+  .seg button{padding:6px 9px}
+  .heroInfo .hero-m>.ic{display:none}
+  .detCab{gap:14px}.capa.grande{width:84px}.detTit{font-size:21px}.detTot b{font-size:28px}
+  .detRedes{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 0}
+  .detRede{padding:0 12px}.detRede:nth-child(odd){padding-left:0;border-left:0}
   .veredito{font-size:23px}
   .melhorCab,.ultCab{flex-direction:column;gap:8px}.melhorCab .ultPct,.ultCab .ultPct{text-align:left}
   .g-redes{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin:0 -16px;padding:0 16px 6px;scrollbar-width:none}
@@ -477,20 +568,18 @@ dialog::backdrop{background:rgba(8,8,16,.6)}
 </style>
 </head>
 <body>
-<div id="app"><p class="muted" style="text-align:center;margin-top:30vh">Carregando…</p></div>
+<div id="app"><p class="muted" style="text-align:center;margin-top:30vh"><span lang="pt-BR">Carregando…</span> <span lang="en">Loading…</span></p></div>
 <dialog id="dlg"><form id="fd" class="fd">
   <h3 class="w" id="dtit" style="font-size:18px">Vídeo</h3>
-  <label>Número<input name="num" required></label>
-  <label>Data de postar<input name="data" type="date"></label>
-  <label class="w">Caso / título<input name="caso"></label>
-  <label class="w">Gancho (1ª frase)<textarea name="gancho" rows="2"></textarea></label>
+  <label><span data-pt="Número" data-en="Number">Número</span><input name="num" required></label>
+  <label><span data-pt="Data de postar" data-en="Posting date">Data de postar</span><input name="data" type="date"></label>
+  <label class="w"><span data-pt="Caso / título" data-en="Story / title">Caso / título</span><input name="caso"></label>
+  <label class="w"><span data-pt="Gancho (1ª frase)" data-en="Hook (first line)">Gancho (1ª frase)</span><textarea name="gancho" rows="2"></textarea></label>
   <label>Status<select name="status"></select></label>
-  <label>Duração (s)<input name="duracao" type="number" min="0" step="any"></label>
-  <label class="w">Observação<textarea name="nota" rows="2"></textarea></label>
-  <label class="w">Link TikTok<input name="l_tiktok" placeholder="https://"></label>
-  <label class="w">Link YouTube<input name="l_youtube" placeholder="https://"></label>
-  <label class="w">Link Instagram<input name="l_instagram" placeholder="https://"></label>
-  <div class="w acoes" style="justify-content:flex-end"><button type="button" id="dcan">Cancelar</button><button class="prim">Salvar</button></div>
+  <label><span data-pt="Duração (s)" data-en="Length (s)">Duração (s)</span><input name="duracao" type="number" min="0" step="any"></label>
+  <label class="w"><span data-pt="Observação" data-en="Note">Observação</span><textarea name="nota" rows="2"></textarea></label>
+  <div id="dLinks" class="w" style="display:contents"></div>
+  <div class="w acoes" style="justify-content:flex-end"><button type="button" id="dcan"><span data-pt="Cancelar" data-en="Cancel">Cancelar</span></button><button class="prim"><span data-pt="Salvar" data-en="Save">Salvar</span></button></div>
 </form></dialog>
 <div class="toast" id="toast"></div>
 <script src="config.js"></script>
