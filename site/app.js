@@ -413,7 +413,7 @@ function pontos(l, com) {
   const med = (f) => { const xs = outros.map(f).filter((x) => x != null && !isNaN(x)).sort((a, b) => a - b); return xs.length ? xs[Math.floor(xs.length / 2)] : null; };
   const M = [
     [LANG === "pt" ? "Views " + t("same_age") : "Views " + t("same_age"), (x) => x.vComum],
-    ["TikTok", (x) => x.porRede.tiktok], ["YouTube", (x) => x.porRede.youtube], ["Instagram", (x) => x.porRede.instagram],
+    ...REDES.map((r) => [NOME[r], (x) => x.porRede[r]]),
     [LANG === "pt" ? "Retenção YouTube" : "YouTube retention", (x) => x.ytRet], [LANG === "pt" ? "Retenção Instagram" : "Instagram retention", (x) => x.igRet],
     [LANG === "pt" ? "Curtidas por mil views" : "Likes per 1k views", (x) => x.taxas.likes], [LANG === "pt" ? "Comentários por mil" : "Comments per 1k", (x) => x.taxas.coment],
     [LANG === "pt" ? "Compartilhamentos por mil" : "Shares per 1k", (x) => x.taxas.compart], [LANG === "pt" ? "Salvos por mil" : "Saves per 1k", (x) => x.taxas.salvos],
@@ -432,6 +432,7 @@ function pontos(l, com) {
 
 // ---------- gráficos (SVG simples) ----------
 function grafCrescimento(linhas, rede) {
+  const Tx = (pt, en) => (LANG === "pt" ? pt : en); // aqui L é a margem esquerda
   const W = 640, H = 260, L = 46, B = 26, Tp = 10, R = 10;
   const series = linhas.map((l) => {
     const x = l.redes[rede]; if (!x.p || !x.pub) return null;
@@ -449,6 +450,14 @@ function grafCrescimento(linhas, rede) {
     if (vs.length < outros.length) break;
     mediaPts.push([h, media(vs)]);
   }
+  // faixa normal: a metade do meio dos vídeos anteriores em cada idade (25% a 75%), só com 3 ou mais vídeos
+  const faixa = [];
+  if (outros.length >= 3) for (const h of [0, 1, 2, 3, 4, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48]) {
+    const vs = outros.map((s) => viewsEm(rede, s.l.redes[rede].p, s.l.redes[rede].pub, h)).filter((x) => x != null).sort((a, b) => a - b);
+    if (vs.length < outros.length) break;
+    const q = (f) => { const i = (vs.length - 1) * f, a = Math.floor(i), b = Math.ceil(i); return vs[a] + (vs[b] - vs[a]) * (i - a); };
+    faixa.push([h, q(0.25), q(0.75)]);
+  }
   const ymax = Math.max(10, ...series.flatMap((s) => s.pts.map((p) => p[1])), ...mediaPts.map((p) => p[1])) * 1.08;
   const X = (h) => L + (h / 48) * (W - L - R), Y = (v) => H - B - (v / ymax) * (H - B - Tp);
   const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
@@ -457,13 +466,26 @@ function grafCrescimento(linhas, rede) {
   for (let i = 0; i <= 4; i++) { const v = (ymax / 4) * i; g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grade)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; }
   for (const h of [0, 6, 12, 24, 36, 48]) g += `<text x="${X(h)}" y="${H - 8}" text-anchor="middle">${h}h</text>`;
   const leg = [];
-  outros.forEach((s, i) => { const c = cinzas[i % cinzas.length]; g += `<path d="${path(s.pts)}" fill="none" stroke="${c}" stroke-width="1.5"><title>${esc(s.l.v.num + " " + s.l.v.titulo)}</title></path>`; leg.push(`<span><i style="background:${c}"></i>${s.l.v.num}</span>`); });
+  if (faixa.length > 1) {
+    g += `<path d="${path(faixa.map((p) => [p[0], p[2]]))}${faixa.slice().reverse().map((p) => `L${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("")}Z" fill="var(--text)" fill-opacity=".1"/>`;
+    leg.push(`<span><i style="background:color-mix(in oklab,var(--text) 25%,transparent);height:10px"></i>${Tx("faixa normal", "typical range")}</span>`);
+  }
+  outros.forEach((s, i) => { const c = cinzas[i % cinzas.length]; g += `<path d="${path(s.pts)}" fill="none" stroke="${c}" stroke-width="1.5"${faixa.length > 1 ? ' stroke-opacity=".45"' : ""}><title>${esc(s.l.v.num + " " + s.l.v.titulo)}</title></path>`; if (faixa.length <= 1) leg.push(`<span><i style="background:${c}"></i>${s.l.v.num}</span>`); });
   if (mediaPts.length) { g += `<path d="${path(mediaPts)}" fill="none" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="5 4"/>`; leg.push(`<span><i style="background:var(--text)"></i>${t("avg_others")}</span>`); }
   g += `<path d="${path(novo.pts)}" fill="none" stroke="var(--novo, var(--accent))" stroke-width="3"><title>${esc(novo.l.v.num + " " + novo.l.v.titulo)}</title></path>`;
   const u = novo.pts[novo.pts.length - 1];
   g += `<circle cx="${X(u[0])}" cy="${Y(u[1])}" r="4" fill="var(--novo, var(--accent))"/>`;
   leg.unshift(`<span style="color:var(--text)"><i style="background:var(--novo, var(--accent))"></i>${esc(novo.l.v.num + " · " + novo.l.v.titulo)}</span>`);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("growth")}">${g}</svg><div class="legend">${leg.join("")}</div><div class="muted" style="font-size:12px;margin-top:4px">${t("views")} × ${t("hours_after")}</div>`;
+  // frase: o vídeo novo está acima, dentro ou abaixo da faixa normal na idade que ele tem agora
+  let frase = "";
+  const ult = faixa.length > 1 && faixa[faixa.length - 1][0] >= u[0] ? faixa.findIndex((p) => p[0] >= u[0]) : -1;
+  if (ult >= 0) {
+    const a = faixa[Math.max(0, ult - 1)], b = faixa[ult], k = b[0] === a[0] ? 0 : (u[0] - a[0]) / (b[0] - a[0]);
+    const lo = a[1] + (b[1] - a[1]) * k, hi = a[2] + (b[2] - a[2]) * k, hs = Math.max(1, Math.round(u[0]));
+    const onde = u[1] > hi ? `<b class="up">${Tx("acima do normal", "above typical")}</b>` : u[1] < lo ? `<b class="down">${Tx("abaixo do normal", "below typical")}</b>` : `<b>${Tx("dentro do normal", "within the typical range")}</b>`;
+    frase = `<p class="faixaTxt">${Tx(`Com ${hs} h, o ${esc(novo.l.v.num)} está ${onde} no ${NOME[rede]}: ${fmt(u[1])} views, e os vídeos anteriores costumam ter entre ${fmt(lo)} e ${fmt(hi)} nessa idade.`, `At ${hs} h, ${esc(novo.l.v.num)} is ${onde} on ${NOME[rede]}: ${fmt(u[1])} views, while earlier videos usually have ${fmt(lo)} to ${fmt(hi)} at that age.`)}</p>`;
+  }
+  return `${frase}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("growth")}">${g}</svg><div class="legend">${leg.join("")}</div><div class="muted" style="font-size:12px;margin-top:4px">${t("views")} × ${t("hours_after")}</div>`;
 }
 
 function grafRetencao(v) {
@@ -513,9 +535,11 @@ function cardVideo(l, novo, com) {
       ${m.inscritos_ganhos != null ? `<dt>${t("insc")}</dt><dd>+${fmt(m.inscritos_ganhos)}</dd>` : ""}</dl></div>`;
   }).join("");
   return `<div class="vcard ${novo ? "novo" : ""}" data-num="${v.num}">
-    <div class="t">${v.num} · ${esc(v.titulo)}</div>
-    <div class="meta"><span class="tag ${v.formato === "fabula" ? "f" : ""}">${v.formato === "fabula" ? t("fable") : t("real")}</span>${v.duracao_s ? `${fmt(v.duracao_s)} s · ` : ""}${l.pub ? `${t("published")} ${dataHora(l.pub)} (${idade(Date.now() - l.pub)})` : t("notpub")}</div>
+    <div class="comCapa">${capa(v)}<div><div class="t">${v.num} · ${esc(v.titulo)}</div>
+    <div class="meta"><span class="tag ${v.formato === "fabula" ? "f" : ""}">${v.formato === "fabula" ? t("fable") : t("real")}</span>${v.duracao_s ? `${fmt(v.duracao_s)} s · ` : ""}${l.pub ? `${t("published")} ${dataHora(l.pub)} (${idade(Date.now() - l.pub)})` : t("notpub")}</div></div></div>
     <div class="nets">${nets}</div>
+    ${!pt_ ? `<div class="pts muted">${ic("relogio")} ${L("Ainda cedo para comparar com os outros vídeos.", "Too early to compare with the other videos.")}</div>`
+      : !pt_.bom.length && !pt_.ruim.length ? `<div class="pts muted">${ic("check")} ${L("Na média: nenhum número ficou 30% acima ou abaixo dos outros vídeos na mesma idade.", "On par: no number is 30% above or below the other videos at the same age.")}</div>` : ""}
     ${pt_ && (pt_.bom.length || pt_.ruim.length) ? `<div class="pts">${pt_.bom.length ? `<div><span class="up">${ic("check")} ${t("good")}:</span> ${esc(pt_.bom.join(" · "))}</div>` : ""}${pt_.ruim.length ? `<div><span class="down">${ic("x")} ${t("bad")}:</span> ${esc(pt_.ruim.join(" · "))}</div>` : ""}</div>` : ""}</div>`;
 }
 
@@ -598,15 +622,35 @@ function metas() {
 }
 
 
+// capa do vídeo: a miniatura pública do YouTube, recortada no formato vertical do Short; sem ela, aparece o número
+function capa(v, cls = "") {
+  const id = D.principal(v.num, "youtube")?.post_id;
+  return `<span class="capa ${cls}" data-n="${esc(v.num)}">${id ? `<img src="https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+}
+
+// colunas do quadro da fila (status parecidos dividem a coluna)
+const COLUNAS = [["planejado"], ["roteiro"], ["aguardando", "ajuste"], ["aprovado", "agendado"]];
 function abaAgenda() {
   const hj = hojeISO();
   const opts = (s) => Object.keys(ST).map((k) => `<option value="${k}" ${k === s ? "selected" : ""}>${esc(stNome(k))}</option>`).join("");
-  const linha = (v) => `<tr><td>${esc(fDia(v.data))}</td><td>${esc(v.num)}</td><td><b>${esc(nomeV(v))}</b>${v.nota ? `<div class="muted small">${esc(v.nota)}</div>` : ""}</td>
-    <td><select data-st="${esc(v.num)}" aria-label="Status">${opts(v.status)}</select></td><td class="small">${linkHtml(v)}</td><td><button class="mini" data-ed="${esc(v.num)}">${ic("lapis")} ${L("Editar", "Edit")}</button></td></tr>`;
+  const editar = (v) => `<button class="mini" data-ed="${esc(v.num)}">${ic("lapis")} ${L("Editar", "Edit")}</button>`;
   const prox = D.videos.filter((v) => v.status !== "publicado").sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.num.localeCompare(b.num));
   const pub = D.videos.filter((v) => v.status === "publicado").sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.num.localeCompare(a.num));
+  // quadro: uma coluna por etapa, um cartão por vídeo; o status muda pelo seletor do cartão
+  const col = (ks) => {
+    const vs = prox.filter((v) => ks.includes(v.status) || (ks[0] === "planejado" && !COLUNAS.flat().includes(v.status)));
+    const nome = ks.length === 1 ? stNome(ks[0]) : ks[0] === "aguardando" ? L("Esperando você", "Waiting for you") : L("Aprovado e agendado", "Approved and scheduled");
+    return `<div class="kCol"><h3><span class="st" style="--c:${ST[ks[0]][2]}">${esc(nome)}</span><span class="kN">${vs.length}</span></h3>
+      ${vs.map((v) => `<article class="kCard${v.status === "aguardando" ? " pede" : v.status === "ajuste" ? " ajusteK" : ""}">
+        <div class="kTop"><span>${esc(fDia(v.data))}</span><span class="muted">Nº ${esc(v.num)}</span></div>
+        <b class="kTit">${esc(nomeV(v))}</b>${v.nota ? `<p class="kNota">${esc(v.nota)}</p>` : ""}
+        <div class="kAc"><select data-st="${esc(v.num)}" aria-label="Status">${opts(v.status)}</select>${editar(v)}</div></article>`).join("") || `<p class="kVazio">${L("nenhum vídeo", "no videos")}</p>`}</div>`;
+  };
+  const linha = (v) => `<tr><td>${esc(fDia(v.data))}</td><td>${esc(v.num)}</td><td><div class="vCel">${capa(v, "pq")}<div><b>${esc(nomeV(v))}</b>${v.nota ? `<div class="muted small">${esc(v.nota)}</div>` : ""}</div></div></td>
+    <td><select data-st="${esc(v.num)}" aria-label="Status">${opts(v.status)}</select></td><td class="small">${linkHtml(v)}</td><td>${editar(v)}</td></tr>`;
   const tab = (xs) => xs.length ? `<div class="scroll"><table class="agenda"><thead><tr><th>${L("Data", "Date")}</th><th>Nº</th><th>${L("Vídeo", "Video")}</th><th>Status</th><th>Links</th><th></th></tr></thead><tbody>${xs.map(linha).join("")}</tbody></table></div>` : `<p class="muted">—</p>`;
-  return `<section class="tom tomAgenda"><h2>${tomIc("producao")}${L("Fila de vídeos", "Video queue")} <span class="muted small">${L(`${prox.length} a publicar`, `${prox.length} to publish`)}</span><span class="sp"></span><button class="prim" id="novo">${ic("mais")} ${L("Novo vídeo", "New video")}</button></h2>${tab(prox)}
+  return `<section class="tom tomAgenda"><h2>${tomIc("producao")}${L("Fila de vídeos", "Video queue")} <span class="muted small">${L(`${prox.length} a publicar`, `${prox.length} to publish`)}</span><span class="sp"></span><button class="prim" id="novo">${ic("mais")} ${L("Novo vídeo", "New video")}</button></h2>
+    <div class="kanban">${COLUNAS.map(col).join("")}</div>
     <p class="muted small">${L("Postagem todo dia às 12h. Hoje é", "Posting every day at 12:00. Today is")} ${esc(fDia(hj, { weekday: "long", day: "2-digit", month: "2-digit" }))}.</p>
     <details class="publi"><summary>${ic("check")} ${L(`Publicados (${pub.length})`, `Published (${pub.length})`)}<span class="muted small">${L("os números de cada um ficam na aba Vídeos", "each one's numbers are in the Videos tab")}</span></summary>${tab(pub)}</details></section>`;
 }
@@ -804,9 +848,62 @@ function area(vals, cor, W = 220, H = 64) {
 
 function publicados() { return LINHAS.filter((l) => l.pub && l.pub <= Date.now()).sort((a, b) => a.pub - b.pub); }
 
+// views de um post num instante: a última leitura até ali (0 se ainda não tinha sido publicado)
+function viewsNoInstante(rede, p, t) {
+  const s = D.serie[rede + "|" + p.post_id]; if (!s) return null;
+  let v = null;
+  for (const q of s) { if (ms(q.lido_em) > t) break; if (q.views != null) v = q.views; }
+  if (v != null) return v;
+  const pub = ms(p.publicado_em);
+  if (pub && pub >= t) return 0;
+  const f = s.find((q) => q.views != null); return f ? f.views : null; // leituras começaram depois: usa a primeira como base
+}
+function ganhoViews(redes, ini, fim, num) {
+  let tot = 0, ok = false;
+  for (const p of D.posts) {
+    if (!redes.includes(p.rede) || (num && p.video_num !== num)) continue;
+    const a = viewsNoInstante(p.rede, p, ini), b = viewsNoInstante(p.rede, p, fim);
+    if (a == null || b == null) continue;
+    ok = true; tot += Math.max(0, b - a);
+  }
+  return ok ? tot : null;
+}
+const DIA = 24 * HORA;
+// a semana anterior só vale como comparação se já havia leituras 14 dias atrás
+function semanaAnteriorValida() { const ts = D.leituras.map((l) => ms(l.lido_em)).filter(Boolean); return ts.length && Math.min(...ts) <= Date.now() - 14 * DIA + 6 * HORA; }
+function compSemana(atual, ant) {
+  if (atual == null) return "";
+  if (!ant) return `<span class="muted">${L("ainda sem semana anterior para comparar", "no previous week to compare yet")}</span>`;
+  const p = Math.round((atual / ant - 1) * 100);
+  return `<b class="${p >= 0 ? "up" : "down"}">${p >= 0 ? "+" : "−"}${Math.abs(p)}%</b> <span class="muted">${L("que a semana anterior", "vs the previous week")}</span>`;
+}
+function seguidoresGanhos(rede, desde) {
+  const cs = D.contas.filter((c) => c.rede === rede && c.seguidores != null).sort((a, b) => ms(a.lido_em) - ms(b.lido_em));
+  if (cs.length < 2) return null;
+  const base = [...cs].reverse().find((c) => ms(c.lido_em) <= desde) || cs[0];
+  return cs[cs.length - 1].seguidores - base.seguidores;
+}
+function resumoSemana() {
+  const ag = Date.now(), d7 = ag - 7 * DIA, d14 = ag - 14 * DIA, ant = semanaAnteriorValida();
+  const v = ganhoViews(REDES, d7, ag), va = ant ? ganhoViews(REDES, d14, d7) : null;
+  const pubs = publicados(), n = pubs.filter((l) => l.pub >= d7).length, na = pubs.filter((l) => l.pub >= d14 && l.pub < d7).length;
+  const segs = REDES.map((r) => [r, seguidoresGanhos(r, d7)]).filter(([, x]) => x != null);
+  const segTot = segs.reduce((s, [, x]) => s + x, 0);
+  const dest = pubs.map((l) => [l, ganhoViews(REDES, d7, ag, l.v.num) || 0]).sort((a, b) => b[1] - a[1])[0];
+  const desde = D.leituras.length ? Math.min(...D.leituras.map((l) => ms(l.lido_em)).filter(Boolean)) : null;
+  const nota = desde && desde > d7 ? `<span class="sp"></span><span class="muted small">${L(`dados desde ${dataHora(desde)}`, `data since ${dataHora(desde)}`)}</span>` : "";
+  return `<section class="card semanaRes tom tomAnalise"><h2>${tomIc("sobe")}${L("Últimos 7 dias", "Last 7 days")}${nota}</h2>
+    <div class="sRes">
+      <div><span class="sLab">${L("Views ganhas", "Views gained")}</span><b class="sNum num">${v != null ? fmt(v) : "—"}</b><span class="sCmp">${compSemana(v, va)}</span></div>
+      <div><span class="sLab">${L("Seguidores novos", "New followers")}</span><b class="sNum num">${segs.length ? (segTot >= 0 ? "+" : "") + fmt(segTot) : "—"}</b><span class="sCmp">${segs.map(([r, x]) => `<span class="sRede">${iconeRede(r)}${x >= 0 ? "+" : ""}${fmt(x)}</span>`).join("")}</span></div>
+      <div><span class="sLab">${L("Vídeos publicados", "Videos published")}</span><b class="sNum num">${n}</b><span class="sCmp">${ant ? `<span class="muted">${L(`${na} na semana anterior`, `${na} the week before`)}</span>` : `<span class="muted">${L("meta: 7, um por dia", "goal: 7, one a day")}</span>`}</span></div>
+      <div><span class="sLab">${L("Destaque da semana", "Top video this week")}</span>${dest && dest[1] ? `<b class="sDest"><span class="ultNum">${esc(dest[0].v.num)}</span> ${esc(nomeV(dest[0].v))}</b><span class="sCmp"><b>+${fmt(dest[1])}</b> <span class="muted">${L("views nesses 7 dias", "views in these 7 days")}</span></span>` : `<b class="sNum">—</b>`}</div>
+    </div></section>`;
+}
+
 function kpis(linhas) {
   const pubs = publicados().slice(-8);
-  return `<div class="g-redes">${REDES.map((rede) => {
+  return `<div class="g-redes" style="--nRedes:${REDES.length}">${REDES.map((rede) => {
     const cs = D.contas.filter((c) => c.rede === rede && c.seguidores != null).sort((a, b) => ms(a.lido_em) - ms(b.lido_em));
     const u = cs[cs.length - 1], ant = [...cs].reverse().find((c) => ms(c.lido_em) <= Date.now() - 24 * HORA);
     const dif = u && ant ? u.seguidores - ant.seguidores : null;
@@ -814,6 +911,8 @@ function kpis(linhas) {
     const serie = pubs.map((l) => l.redes[rede].m?.views ?? null);
     return `<section class="card rede" style="--c:${COR[rede]}"><div class="rede-h">${iconeRede(rede)}<h2>${NOME[rede]}</h2></div>
       <div class="rede-n"><b class="big">${fmt(tot)}</b><span class="muted">${L("views no total", "total views")}</span></div>
+      ${(() => { const g = ganhoViews([rede], Date.now() - 7 * DIA, Date.now()), ga = semanaAnteriorValida() ? ganhoViews([rede], Date.now() - 14 * DIA, Date.now() - 7 * DIA) : null;
+        return g != null && g !== tot ? `<p class="rede-w"><b>+${fmt(g)}</b> ${L("em 7 dias", "in 7 days")}${ga ? ` · ${compSemana(g, ga)}` : ""}</p>` : ""; })()}
       <p class="rede-s">${u ? `<b>${fmt(u.seguidores)}</b> ${t("followers").toLowerCase()}${dif ? ` <span class="${dif > 0 ? "up" : "down"}">${dif > 0 ? "+" : ""}${fmt(dif)} 24 h</span>` : ""}` : `<span class="muted">${L("seguidores ainda não lidos", "followers not read yet")}</span>`}</p>
       ${area(serie, COR[rede])}<p class="cap">${L("views por vídeo · antigo → novo", "views per video · old → new")}</p></section>`;
   }).join("")}${donut(linhas)}</div>`;
@@ -950,7 +1049,7 @@ function cardUltimo() {
       <p class="cap">${L(`Views somadas (${redesTxt}) por horas depois de publicar. Tracejado: média dos vídeos anteriores.`, `Summed views (${redesTxt}) by hours after publishing. Dashed: previous videos' average.`)}</p>`;
   }
   return `<section class="card ultCard tom tomVideo"><h2>${tomIc("sobe")}${L("Último vídeo", "Latest video")}<span class="sp"></span><a class="lk-mais" href="#videos">${L("todos os números", "all numbers")} ${ic("seta")}</a></h2>
-    <div class="ultCab"><div><p class="ultNome"><span class="ultNum">${esc(ult.v.num)}</span> ${esc(nomeV(ult.v))}</p><p class="muted small">${L("publicado há", "published")} ${idade(Date.now() - ult.pub)}${LANG === "pt" ? "" : " ago"}</p></div>${num ? `<div class="ultPct">${num}<span>${L("vs média", "vs average")}</span></div>` : ""}</div>
+    <div class="ultCab"><div class="comCapa">${capa(ult.v)}<div><p class="ultNome"><span class="ultNum">${esc(ult.v.num)}</span> ${esc(nomeV(ult.v))}</p><p class="muted small">${L("publicado há", "published")} ${idade(Date.now() - ult.pub)}${LANG === "pt" ? "" : " ago"}</p></div></div>${num ? `<div class="ultPct">${num}<span>${L("vs média", "vs average")}</span></div>` : ""}</div>
     ${graf}<p class="ultFrase">${frase}</p></section>`;
 }
 
@@ -964,6 +1063,7 @@ function abaHoje(alertas) {
           : `<p class="ok-tudo">${ic("check")} ${L("Nada pendente. Tudo em dia.", "Nothing pending. All caught up.")}</p>`}</section>
     </div>
     ${kpis(LINHAS)}
+    ${resumoSemana()}
     <div class="g-2">${cardUltimo()}${barras()}</div>`;
 }
 
