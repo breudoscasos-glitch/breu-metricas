@@ -121,6 +121,9 @@ function indexar(d) {
     return best;
   };
   d.vid = Object.fromEntries(d.videos.map((v) => [v.num, v]));
+  // primeira leitura: laço simples (Math.min(...lista) estoura a pilha com ~100 mil leituras, ou menos no iPhone)
+  d.desde = null;
+  for (const l of d.leituras) { const t = ms(l.lido_em); if (t && (d.desde == null || t < d.desde)) d.desde = t; }
   d.cfg = Object.fromEntries((d.config || []).map((c) => [c.chave, c.valor || {}]));
   return d;
 }
@@ -941,8 +944,8 @@ function ganhoViews(redes, ini, fim, num) {
 }
 const DIA = 24 * HORA;
 // a semana anterior só vale como comparação se já havia leituras 14 dias atrás
-function semanaAnteriorValida() { const ts = D.leituras.map((l) => ms(l.lido_em)).filter(Boolean); return ts.length && Math.min(...ts) <= Date.now() - 14 * DIA + 6 * HORA; }
-function dadosDesde() { const ts = D.leituras.map((l) => ms(l.lido_em)).filter(Boolean); return ts.length ? Math.min(...ts) : null; }
+function semanaAnteriorValida() { return D.desde != null && D.desde <= Date.now() - 14 * DIA + 6 * HORA; }
+function dadosDesde() { return D.desde ?? null; }
 function compPct(atual, ant, txt) {
   if (atual == null || !ant) return "";
   const p = Math.round((atual / ant - 1) * 100);
@@ -1012,7 +1015,7 @@ function resumoSemana() {
   const segs = REDES.map((r) => [r, seguidoresGanhos(r, d7)]).filter(([, x]) => x != null);
   const segTot = segs.reduce((s, [, x]) => s + x, 0);
   const dest = pubs.map((l) => [l, ganhoViews(REDES, d7, ag, l.v.num) || 0]).sort((a, b) => b[1] - a[1])[0];
-  const desde = D.leituras.length ? Math.min(...D.leituras.map((l) => ms(l.lido_em)).filter(Boolean)) : null;
+  const desde = dadosDesde();
   const nota = desde && desde > d7 ? `<span class="sp"></span><span class="muted small">${L(`dados desde ${dataHora(desde)}`, `data since ${dataHora(desde)}`)}</span>` : "";
   return `<section class="card semanaRes tom tomAnalise"><h2>${tomIc("sobe")}${L("Últimos 7 dias", "Last 7 days")}${nota}</h2>
     <div class="sRes">
